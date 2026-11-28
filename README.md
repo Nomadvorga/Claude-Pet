@@ -1,7 +1,14 @@
 # clawdpet
 
-A small pixel pet that walks along the bottom of the screen. Drag it with the
-mouse and it falls back down; right-click it to quit.
+A small pixel pet that lives along the bottom of the screen.
+
+- On its own it walks, runs, moonwalks, jumps, does flips and spins, waves,
+  looks around, sits, falls asleep (more often at night), stretches, peeks out
+  of the floor, taps its foot and hums a tune.
+- Its eyes follow the mouse, and sometimes it runs over to it.
+- Click it to pet or startle it, rub the mouse over it for hearts, drag it
+  around, throw it (it bounces) or shake it until it gets dizzy.
+- Right-click for a menu of actions, "Party mode" (dance to a beat) and Quit.
 
 ## Run
 
@@ -21,7 +28,8 @@ python3 -m venv .venv
 .venv/bin/python -m clawdpet
 ```
 
-`--scale 8` makes the pet bigger (default 6).
+`--scale 8` makes the pet bigger (default 6). `--party` starts it dancing.
+If clicks near the pet behave oddly, try `--no-mask`.
 
 ## Tests
 
