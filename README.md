@@ -18,9 +18,9 @@ with nothing to install, and it uses next to no memory or processor time.
 
 ## Get it
 
-- From GitHub: open the **Actions** tab of the repository, open the latest
-  successful "build" run and download `clawdpet-windows` at the bottom of the
-  page. Unzip it and double-click `clawdpet.exe`.
+- From GitHub: download `clawdpet.exe` from the
+  ["Latest build" release](https://github.com/Nomadvorga/Claude-Pet/releases/tag/latest-build)
+  and double-click it. Every push rebuilds it.
 - Or build it yourself: install [Rust](https://rustup.rs), then in this folder
   run `cargo build --release`. The program is `target\release\clawdpet.exe`.
 
