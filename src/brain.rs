@@ -976,6 +976,11 @@ impl Brain {
         self.act_t >= moment && self.act_t - dt < moment
     }
 
+    /// True on the tick where the action has this many seconds left.
+    fn ending(&self, left: f32, dt: f32) -> bool {
+        self.state_left <= left && self.state_left + dt > left
+    }
+
     fn flick<T>(&self, period: f32, first: T, second: T) -> T {
         if (self.clock / f64::from(period)) as i64 % 2 == 0 {
             first

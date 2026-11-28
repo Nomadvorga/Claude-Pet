@@ -513,6 +513,10 @@ pub enum Glyph {
     Drop,
     Puff,
     Pop,
+    /// A soap bubble.
+    Soap,
+    /// A camera flash.
+    Flash,
     /// One pixel of the given colour: confetti, crumbs, sparks.
     Bit(u8),
 }
@@ -536,6 +540,8 @@ fn glyph_art(glyph: Glyph) -> (&'static [&'static str], u8) {
         Glyph::Drop => (&["B", "B"], 0),
         Glyph::Puff => (&[".GG.", "GGGG", ".GG."], 0),
         Glyph::Pop => (&["P.P.P", ".....", "P...P", ".....", "P.P.P"], 0),
+        Glyph::Soap => (&[".BB.", "B.WB", "B..B", ".BB."], 0),
+        Glyph::Flash => (&["W.W.W", ".WWW.", "WWWWW", ".WWW.", "W.W.W"], 0),
         Glyph::Bit(tint) => (&["X"], tint),
     }
 }
@@ -559,7 +565,22 @@ pub enum Item {
     Guitar,
     Gum,
     Cloud,
+    Mug,
+    Balloon,
+    Yoyo,
+    Rope,
+    Barbell,
+    Hoop,
+    Umbrella,
+    Wand,
+    Camera,
+    Rod,
+    Board,
 }
+
+const BARBELL: &[&str] = &["DD................DD", "DDGGGGGGGGGGGGGGGGDD", "DD................DD"];
+const CAMERA: &[&str] = &["..DDD...", "DDDDDDDD", "DDBBDDWD", "DDBBDDDD", "DDDDDDDD"];
+const MUG: &[&str] = &["WWWW.", "WWWWW", "WWWW."];
 
 /// Columns (from the left of the pet's box), rows (from the top of the head)
 /// and drawing of an item.
@@ -582,6 +603,103 @@ fn item_art(item: Item, frame: u8) -> (i32, i32, &'static [&'static str]) {
         },
         Item::Cloud if odd => (3, -5, &["..GGGG....", ".GGGGGGG..", "GGGGGGGGG.", "..B..B..B."]),
         Item::Cloud => (3, -5, &["..GGGG....", ".GGGGGGG..", "GGGGGGGGG.", ".B..B..B.."]),
+        // Frame 1 is the sip.
+        Item::Mug if odd => (6, 3, MUG),
+        Item::Mug => (6, 4, MUG),
+        Item::Balloon => match frame {
+            0 => (
+                11,
+                -9,
+                &[
+                    ".RRRR.", "RWRRRR", "RRRRRR", "RRRRRR", ".RRRR.", "..RR..", "...G..", "...G..",
+                    "...G..", "...G..",
+                ],
+            ),
+            1 => (
+                10,
+                -9,
+                &[
+                    ".RRRR..", "RWRRRR.", "RRRRRR.", "RRRRRR.", ".RRRR..", "..RR...", "...G...",
+                    "....G..", "....G..", "....G..",
+                ],
+            ),
+            // Let go, and on its way up.
+            2 => (11, -13, &[".RRRR.", "RWRRRR", "RRRRRR", "RRRRRR", ".RRRR.", "..RR..", "...G..", "..G..."]),
+            _ => (12, -17, &[".RRRR.", "RWRRRR", "RRRRRR", "RRRRRR", ".RRRR.", "..RR..", "..G...", "...G.."]),
+        },
+        // The frame is how far the string has run out.
+        Item::Yoyo => match frame {
+            0 => (15, 3, &["RR", "RR"]),
+            1 => (15, 3, &["G.", "RR", "RR"]),
+            2 => (15, 3, &["G.", "G.", "RR", "RR"]),
+            3 => (15, 3, &["G.", "G.", "G.", "RR", "RR"]),
+            _ => (15, 3, &["G.", "G.", "G.", "G.", "RR", "RR"]),
+        },
+        // Under the feet while he is in the air, else over the head.
+        Item::Rope if odd => (
+            -1,
+            4,
+            &[
+                "G................G",
+                "G................G",
+                "G................G",
+                "G................G",
+                ".G..............G.",
+                "..GGGGGGGGGGGGGG..",
+            ],
+        ),
+        Item::Rope => (
+            -1,
+            -7,
+            &[
+                "....GGGGGGGGGG....",
+                "..GG..........GG..",
+                ".G..............G.",
+                "G................G",
+                "G................G",
+                "G................G",
+                "G................G",
+                "G................G",
+                "G................G",
+                "G................G",
+                "G................G",
+            ],
+        ),
+        // On the floor, at the chest, over the head.
+        Item::Barbell => match frame {
+            0 => (-2, 3, BARBELL),
+            1 => (-2, 0, BARBELL),
+            _ => (-2, -2, BARBELL),
+        },
+        Item::Hoop if odd => (0, 4, &["..............VV", "..VVVVVVVVVVVV..", "VV.............."]),
+        Item::Hoop => (0, 4, &["VV..............", "..VVVVVVVVVVVV..", "..............VV"]),
+        Item::Umbrella => (
+            0,
+            -9,
+            &[
+                "....RRRRRRRR....",
+                "..RRRRRRRRRRRR..",
+                ".RRRRWRRRRWRRRR.",
+                "RRRRRWRRRRWRRRRR",
+                "..............D.",
+                "..............D.",
+                "..............D.",
+                "..............D.",
+                "..............D.",
+                "..............D.",
+            ],
+        ),
+        Item::Wand => (14, -3, &[".BB.", "B..B", ".BB.", ".G.."]),
+        // At the eye, then lowered.
+        Item::Camera if odd => (4, 4, CAMERA),
+        Item::Camera => (4, 1, CAMERA),
+        // Waiting, a bite, a fish on the line.
+        Item::Rod => match frame {
+            0 => (12, 0, &["......TG", ".....T.G", "....T..G", "...T...G", "..T....G", ".......G", ".......R"]),
+            1 => (12, 0, &["......TG", ".....T.G", "....T..G", "...T...G", "..T....G", ".......G", "......BW"]),
+            _ => (12, 0, &["......TG", ".....T.G", "....T.BK", "...T..BB", "..T...B."]),
+        },
+        Item::Board => (2, 9, &["TTTTTTTTTTTT", ".DD......DD."]),
     }
 }
 
@@ -600,6 +718,7 @@ pub enum Bubble {
     Dots,
     Hic,
     Yay,
+    Om,
     Battery,
     /// The time on the hour, 0 to 23.
     Hour(u8),
@@ -618,6 +737,7 @@ impl Bubble {
             Bubble::Dots => b"...",
             Bubble::Hic => b"hic",
             Bubble::Yay => b"yay",
+            Bubble::Om => b"om",
             Bubble::Hour(hour) => {
                 let hour = hour % 24;
                 let digits = [b'0' + hour / 10, b'0' + hour % 10, b':', b'0', b'0'];
@@ -779,8 +899,9 @@ pub fn compose(view: &View, canvas: &mut Canvas) {
     let head_row = PAD_TOP as i32 + dy + head as i32 - if view.hat { HAT_ROWS as i32 } else { 0 };
     if view.tilt == 0 && !view.flip {
         let (left, top, art) = item_art(view.item, view.item_frame);
-        // Things held are placed from the bare head, things overhead clear the hat.
-        let top = if top < 0 { head_row + top } else { PAD_TOP as i32 + dy + head as i32 + top };
+        // Things held are placed from the bare head; the cloud clears the hat.
+        let from = if view.item == Item::Cloud { head_row } else { PAD_TOP as i32 + dy + head as i32 };
+        let top = from + top;
         stamp(&mut canvas.cells, art, PAD_X as i32 + dx + left, top, 0);
     }
     if view.bubble != Bubble::None {
@@ -1112,6 +1233,7 @@ mod tests {
             Bubble::Dots,
             Bubble::Hic,
             Bubble::Yay,
+            Bubble::Om,
             Bubble::Battery,
             Bubble::Hour(7),
             Bubble::Hour(23),
@@ -1144,6 +1266,16 @@ mod tests {
             (Item::Guitar, Pose::Happy),
             (Item::Gum, Pose::Stand),
             (Item::Cloud, Pose::SitBack),
+            (Item::Mug, Pose::Sit),
+            (Item::Balloon, Pose::DanceR),
+            (Item::Yoyo, Pose::DanceR),
+            (Item::Rope, Pose::Happy),
+            (Item::Barbell, Pose::Stretch),
+            (Item::Hoop, Pose::DanceL),
+            (Item::Umbrella, Pose::DanceR),
+            (Item::Wand, Pose::DanceR),
+            (Item::Camera, Pose::Held),
+            (Item::Rod, Pose::Sit),
         ] {
             for item_frame in 0..4 {
                 let with = View { item, item_frame, pose, ..View::default() };
@@ -1151,6 +1283,9 @@ mod tests {
                 assert_ne!(view_text(&with), view_text(&without), "{item:?}");
             }
         }
+        // The board is under his feet, so he stands two rows up on it.
+        let riding = View { item: Item::Board, pose: Pose::Held, dy: -2, ..View::default() };
+        assert_eq!(count(&view_text(&riding), 'T'), 12);
         let open = view_text(&View { mouth: Mouth::Open, ..View::default() });
         assert_eq!(count(&open, 'K'), count(&bare, 'K') + 4);
     }

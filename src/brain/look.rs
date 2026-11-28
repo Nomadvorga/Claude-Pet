@@ -397,6 +397,123 @@ impl Brain {
                 self.clinging(pose, if step(0.9) % 2 == 0 { -self.wall } else { 0 })
             }
             Act::Slide => self.clinging(Pose::Surprised, -self.wall),
+
+            Act::Coffee => {
+                if t % acts::SIP_EVERY >= acts::SIP_EVERY - acts::SIP_TIME {
+                    Look::front(Pose::SitHappy).item(Item::Mug, 1)
+                } else {
+                    let pose = if self.blink_left > 0.0 { Pose::Sleep } else { Pose::Sit };
+                    Look::of(pose).item(Item::Mug, 0)
+                }
+            }
+            Act::Balloon => {
+                let left = self.state_left;
+                if left > acts::BALLOON_LEFT {
+                    let sway = step(0.6) % 2;
+                    Look::of(Pose::DanceR).shift(0, -sway as i8).item(Item::Balloon, sway as u8)
+                } else if self.act_n == 1 {
+                    Look::front(Pose::Surprised)
+                } else {
+                    let frame = if left > acts::BALLOON_LEFT / 2.0 { 2 } else { 3 };
+                    Look::front(Pose::LookUp).item(Item::Balloon, frame)
+                }
+            }
+            Act::Yoyo => {
+                // Down the string and back up, eight steps a throw.
+                let part = step(0.075) % 8;
+                let out = if part <= 4 { part } else { 8 - part };
+                Look::of(Pose::DanceR).eye(1).item(Item::Yoyo, out as u8)
+            }
+            Act::Rope => {
+                if t % 0.4 < 0.2 {
+                    Look::front(Pose::Happy).shift(0, -2).item(Item::Rope, 1)
+                } else {
+                    Look::front(Pose::Happy).item(Item::Rope, 0)
+                }
+            }
+            Act::Weights => {
+                let part = t % acts::LIFT_TIME;
+                if t >= acts::LIFTS_END + 0.6 {
+                    Look::front(Pose::Cheer)
+                } else if t >= acts::LIFTS_END {
+                    Look::front(Pose::Squash).item(Item::Barbell, 0)
+                } else if part < 0.4 {
+                    Look::front(Pose::Crouch).item(Item::Barbell, 0)
+                } else if part < 0.6 || part >= 1.0 {
+                    Look::front(Pose::Held).item(Item::Barbell, 1).mouth(Mouth::Small)
+                } else {
+                    Look::front(Pose::Stretch).item(Item::Barbell, 2)
+                }
+            }
+            Act::Hoop => {
+                let odd = step(0.25) % 2 == 1;
+                Look::front(if odd { Pose::DanceL } else { Pose::DanceR })
+                    .shift(if odd { 1 } else { -1 }, 0)
+                    .item(Item::Hoop, u8::from(odd))
+            }
+            Act::Umbrella => {
+                if t < 0.5 {
+                    Look::front(Pose::LookUp)
+                } else if t < acts::UMBRELLA_AT {
+                    Look::front(Pose::Hug).shift((step(0.06) % 2 * 2 - 1) as i8, 0)
+                } else if self.state_left > 0.6 {
+                    Look::of(Pose::DanceR).item(Item::Umbrella, 0)
+                } else {
+                    Look::front(Pose::LookUp).item(Item::Umbrella, 0)
+                }
+            }
+            Act::Bubbles => {
+                if self.state_left < 0.8 {
+                    Look::front(Pose::Cheer)
+                } else {
+                    let blow = if t % 0.45 < 0.2 { Mouth::Small } else { Mouth::None };
+                    Look::of(Pose::DanceR).eye(1).item(Item::Wand, 0).mouth(blow)
+                }
+            }
+            Act::Meditate => {
+                // He rises off the floor, hangs there, and comes down at the end.
+                let risen = (t / 1.5).min(1.0).min(self.state_left / 0.4);
+                let bob = (t * 1.6).sin();
+                Look::front(Pose::Sleep).shift(0, -(risen * (3.0 + bob)).round().max(0.0) as i8)
+            }
+            Act::Photo => {
+                if t < 0.5 {
+                    Look::front(Pose::Stand)
+                } else if t < acts::SHUTTER_AT + 0.4 {
+                    Look::front(Pose::Held).item(Item::Camera, 0)
+                } else {
+                    Look::front(Pose::Happy).item(Item::Camera, 1)
+                }
+            }
+            Act::Fish => {
+                let left = self.state_left;
+                if self.act_n == 1 {
+                    let pose = if left < 1.0 {
+                        Pose::SadSit
+                    } else if self.blink_left > 0.0 {
+                        Pose::Sleep
+                    } else {
+                        Pose::Sit
+                    };
+                    Look::of(pose).eye(1).item(Item::Rod, 0)
+                } else if left < acts::CATCH_LEFT {
+                    Look::front(Pose::SitHappy).item(Item::Rod, 2)
+                } else if left < acts::BITE_LEFT {
+                    Look::of(Pose::SitUp).eye(1).item(Item::Rod, step(0.15) as u8 % 2)
+                } else {
+                    let pose = if self.blink_left > 0.0 { Pose::Sleep } else { Pose::Sit };
+                    Look::of(pose).eye(1).item(Item::Rod, 0)
+                }
+            }
+            Act::Skate => {
+                let ollie = (t - acts::OLLIE_AT) / acts::OLLIE_TIME;
+                let hop = if ollie > 0.0 && ollie < 1.0 {
+                    (3.0 * (std::f32::consts::PI * ollie).sin()).round() as i8
+                } else {
+                    0
+                };
+                Look::of(Pose::Held).eye(dir).shift(0, -2 - hop).item(Item::Board, 0)
+            }
         }
     }
 

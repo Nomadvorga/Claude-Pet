@@ -4,6 +4,9 @@
 use super::{Air, Brain, Gait, Goal, Ledge, State, GRAVITY, LAND_TIME, MAX_RISE, RUN_SPEED};
 use crate::sprites::{self, Bubble, Glyph, PropKind, PAD_TOP, PAD_X};
 
+/// Rows a second that rain falls.
+const RAIN_SPEED: f32 = 45.0;
+
 pub(super) const LOW_MOOD: f32 = 0.25;
 pub(super) const HIGH_MOOD: f32 = 0.75;
 
@@ -75,6 +78,22 @@ pub(super) enum Act {
     Fireworks,
     /// Looking up as the hour strikes.
     Chime,
+    Coffee,
+    Balloon,
+    Yoyo,
+    /// Skipping rope.
+    Rope,
+    Weights,
+    Hoop,
+    /// A shower passes and he has an umbrella for it.
+    Umbrella,
+    /// Blowing soap bubbles.
+    Bubbles,
+    Meditate,
+    /// Taking a picture of whoever is at the screen.
+    Photo,
+    Fish,
+    Skate,
 }
 
 const FOREVER: (f32, f32) = (f32::INFINITY, f32::INFINITY);
@@ -136,6 +155,18 @@ impl Act {
             Act::Hang => (2.0, 4.0),
             Act::Fireworks => (4.0, 4.0),
             Act::Chime => (1.6, 1.6),
+            Act::Coffee => (6.0, 10.0),
+            Act::Balloon => (4.0, 6.0),
+            Act::Yoyo => (3.6, 5.4),
+            Act::Rope => (3.2, 4.8),
+            Act::Weights => (LIFTS_END + 1.2, LIFTS_END + 1.2),
+            Act::Hoop => (3.5, 5.5),
+            Act::Umbrella => (5.0, 7.0),
+            Act::Bubbles => (4.0, 6.0),
+            Act::Meditate => (6.0, 10.0),
+            Act::Photo => (2.6, 2.6),
+            Act::Fish => (6.0, 11.0),
+            Act::Skate => (2.6, 4.0),
         }
     }
 
@@ -156,6 +187,9 @@ impl Act {
                 | Act::Tired
                 | Act::Stargaze
                 | Act::Dangle
+                | Act::Coffee
+                | Act::Meditate
+                | Act::Fish
         )
     }
 
@@ -173,6 +207,9 @@ impl Act {
                 | Act::Doze
                 | Act::Dangle
                 | Act::Chime
+                | Act::Coffee
+                | Act::Meditate
+                | Act::Fish
         )
     }
 }
@@ -189,6 +226,20 @@ pub(super) const STAR_AT: f32 = 2.2;
 pub(super) const DOZE_CYCLE: f32 = 1.7;
 pub(super) const DOZE_JOLT: f32 = 1.2;
 pub(super) const HICCUP_EVERY: f32 = 0.8;
+pub(super) const LIFT_TIME: f32 = 1.2;
+pub(super) const LIFTS_END: f32 = 3.0 * LIFT_TIME;
+pub(super) const SIP_EVERY: f32 = 3.0;
+pub(super) const SIP_TIME: f32 = 0.8;
+pub(super) const UMBRELLA_AT: f32 = 1.0;
+pub(super) const SHUTTER_AT: f32 = 1.2;
+/// Seconds before the end of fishing that the float dips, and that the
+/// fish is out of the water.
+pub(super) const BITE_LEFT: f32 = 2.2;
+pub(super) const CATCH_LEFT: f32 = 1.5;
+/// Seconds before the end that a balloon is let go, or bursts.
+pub(super) const BALLOON_LEFT: f32 = 0.6;
+pub(super) const OLLIE_AT: f32 = 1.0;
+pub(super) const OLLIE_TIME: f32 = 0.4;
 
 /// Something the pet can be asked, or can decide, to do.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -265,6 +316,18 @@ pub(super) const COMMANDS: &[(&str, Cmd)] = &[
     ("greet", Cmd::Act(Act::Greet)),
     ("fireworks", Cmd::Act(Act::Fireworks)),
     ("dangle", Cmd::Act(Act::Dangle)),
+    ("coffee", Cmd::Act(Act::Coffee)),
+    ("balloon", Cmd::Act(Act::Balloon)),
+    ("yoyo", Cmd::Act(Act::Yoyo)),
+    ("rope", Cmd::Act(Act::Rope)),
+    ("weights", Cmd::Act(Act::Weights)),
+    ("hoop", Cmd::Act(Act::Hoop)),
+    ("umbrella", Cmd::Act(Act::Umbrella)),
+    ("bubbles", Cmd::Act(Act::Bubbles)),
+    ("meditate", Cmd::Act(Act::Meditate)),
+    ("photo", Cmd::Act(Act::Photo)),
+    ("fish", Cmd::Act(Act::Fish)),
+    ("skate", Cmd::Act(Act::Skate)),
     ("ball", Cmd::Ball),
     ("cookie", Cmd::Cookie),
     ("gift", Cmd::Gift),
@@ -295,6 +358,18 @@ impl Brain {
             ("Push-ups", "pushups"),
             ("Juggle", "juggle"),
             ("Bubble gum", "gum"),
+            ("Blow bubbles", "bubbles"),
+            ("Balloon", "balloon"),
+            ("Yo-yo", "yoyo"),
+            ("Jump rope", "rope"),
+            ("Hula hoop", "hoop"),
+            ("Skateboard", "skate"),
+            ("Lift weights", "weights"),
+            ("Go fishing", "fish"),
+            ("Take a photo", "photo"),
+            ("Umbrella", "umbrella"),
+            ("Coffee break", "coffee"),
+            ("Meditate", "meditate"),
             ("Read", "read"),
             ("Plant a flower", "plant"),
             ("Climb the wall", "climb"),
@@ -396,7 +471,7 @@ impl Brain {
         if self.seek_toys() {
             return;
         }
-        let mut table = [(Cmd::Jump, 0.0f32); 64];
+        let mut table = [(Cmd::Jump, 0.0f32); 96];
         let mut count = 0;
         let mut add = |cmd: Cmd, weight: f32| {
             if weight > 0.0 {
@@ -447,6 +522,19 @@ impl Brain {
         add(act(Act::Sigh), if low { 10.0 } else { 0.0 });
         add(act(Act::Tired), if tired { 10.0 } else { 0.0 });
         add(act(Act::Laptop), if senses.typing { 9.0 } else { 0.0 });
+
+        add(act(Act::Coffee), if (6..11).contains(&senses.hour) { 6.0 } else { 2.0 });
+        add(act(Act::Balloon), 2.0 + 2.0 * glad);
+        add(act(Act::Yoyo), 2.5);
+        add(act(Act::Rope), 2.5 * bouncy);
+        add(act(Act::Weights), 2.0 * bouncy);
+        add(act(Act::Hoop), 2.5 * bouncy);
+        add(act(Act::Umbrella), 1.5);
+        add(act(Act::Bubbles), 2.5);
+        add(act(Act::Meditate), if self.night { 4.0 } else { 2.0 });
+        add(act(Act::Photo), if self.cursor.is_some() { 2.0 } else { 0.5 });
+        add(act(Act::Fish), if on_ledge { 6.0 } else { 2.5 });
+        add(act(Act::Skate), if on_ledge { 0.0 } else { 2.5 * bouncy });
         if self.night {
             add(act(Act::Doze), 8.0);
             add(act(Act::Stargaze), 6.0);
@@ -454,8 +542,8 @@ impl Brain {
             add(Cmd::Butterfly, 1.5);
         }
         if self.hat {
-            add(act(Act::Shiver), 3.0);
-            add(act(Act::Catch), 3.0);
+            add(act(Act::Shiver), 4.0);
+            add(act(Act::Catch), 4.0);
             if self.find(PropKind::Gift).is_none() {
                 add(Cmd::Gift, 0.5);
             }
@@ -515,7 +603,7 @@ impl Brain {
                 }
             }
             Act::Roll | Act::Cartwheel | Act::Skid | Act::Trip | Act::DoubleTake | Act::Sneeze
-            | Act::Plant | Act::Sigh
+            | Act::Plant | Act::Sigh | Act::Skate
                 if self.facing == 0 =>
             {
                 self.facing = self.rng.side();
@@ -525,7 +613,10 @@ impl Brain {
             Act::Tired => self.say(Bubble::Battery, 3.0),
             Act::Sulk => self.say(Bubble::Dots, 2.0),
             Act::Greet => self.say(Bubble::Hi, 1.5),
-            Act::Juggle => self.act_n = u8::from(self.rng.chance(0.25)),
+            Act::Juggle | Act::Rope => self.act_n = u8::from(self.rng.chance(0.25)),
+            // Now and then the balloon bursts, and the fish don't bite.
+            Act::Balloon | Act::Fish => self.act_n = u8::from(self.rng.chance(0.3)),
+            Act::Meditate => self.say(Bubble::Om, 2.0),
             Act::Laptop => self.typing_quiet = 0.0,
             Act::Catch => {
                 let lift = if self.hat { sprites::HAT_ROWS as f32 } else { 0.0 };
@@ -666,6 +757,54 @@ impl Brain {
                     self.confetti(x, top - 2.0, 1);
                 }
             }
+            Act::Coffee if t % SIP_EVERY < SIP_EVERY - SIP_TIME && self.every(0.5, dt, true) => {
+                let x = left + self.rng.range(7.0, 9.0);
+                self.spawn_low(Glyph::Bit(sprites::GREY), x, top + 5.0, 0.0, -5.0, 0.0, 0.7);
+            }
+            Act::Balloon if self.act_n == 1 && self.ending(BALLOON_LEFT, dt) => {
+                self.spawn_low(Glyph::Pop, left + 11.5, top - 8.0, 0.0, 0.0, 0.0, 0.22);
+                for side in [-1.0, 1.0] {
+                    let red = Glyph::Bit(sprites::RED);
+                    self.spawn_low(red, left + 14.0, top - 5.0, side * 9.0, -6.0, 50.0, 0.5);
+                }
+            }
+            Act::Weights if t < LIFTS_END && self.every(LIFT_TIME, dt, true) => {
+                self.spawn_low(Glyph::Drop, left + 14.0, top + 2.0, 2.0, 0.0, 30.0, 0.5);
+            }
+            Act::Umbrella if self.state_left > 0.8 && self.every(0.07, dt, true) => {
+                let x = self.rng.range(0.0, sprites::CANVAS_W as f32 - 1.0);
+                // Under the umbrella the rain stops at its top.
+                let covered = t > UMBRELLA_AT && x > left - 1.0 && x < left + sprites::WIDTH as f32;
+                let rows = if covered { top - 8.0 } else { sprites::CANVAS_H as f32 - 1.0 };
+                self.spawn_low(Glyph::Drop, x, 0.0, 0.0, RAIN_SPEED, 0.0, rows / RAIN_SPEED);
+            }
+            Act::Bubbles if t > 0.5 && self.state_left > 0.8 && self.every(0.45, dt, true) => {
+                let (vx, vy) = (self.rng.range(-3.0, 8.0), self.rng.range(-9.0, -4.0));
+                let life = self.rng.range(1.2, 2.2);
+                self.spawn_low(Glyph::Soap, left + 14.0, top - 2.0, vx, vy, 0.0, life);
+            }
+            Act::Photo if self.passed(SHUTTER_AT, dt) => {
+                self.spawn_low(Glyph::Flash, left + 8.0, top + 2.0, 0.0, 0.0, 0.0, 0.15);
+            }
+            Act::Fish if self.act_n == 0 => {
+                if self.ending(BITE_LEFT, dt) {
+                    self.spawn(Glyph::Bang, left + 7.0, top - 6.0, 0.0, 0.0, 0.5);
+                }
+                if self.ending(CATCH_LEFT, dt) {
+                    self.say(Bubble::Yay, 1.2);
+                }
+            }
+            Act::Skate => {
+                self.x += dir * 190.0 * self.k * dt;
+                let (low, high) = self.lane();
+                if self.x <= low || self.x >= high {
+                    self.facing = if self.x <= low { 1 } else { -1 };
+                }
+                if self.every(0.3, dt, true) {
+                    let behind = if self.facing > 0 { left - 2.0 } else { left + sprites::WIDTH as f32 };
+                    self.spawn_low(Glyph::Dust, behind, feet, 0.0, -2.0, 0.0, 0.3);
+                }
+            }
             Act::Climb => {
                 self.pin_to_wall();
                 self.y = (self.y - 55.0 * self.k * dt).max(self.bounds.top);
@@ -732,6 +871,13 @@ impl Brain {
                 self.idle(0.5, 2.5);
             }
             Act::Open => self.enjoy_gift(),
+            Act::Rope if self.act_n == 1 => self.begin(Act::Trip),
+            Act::Fish if self.act_n == 1 => self.begin(Act::Sigh),
+            Act::Skate => self.begin(Act::Skid),
+            Act::Meditate => {
+                self.land_left = LAND_TIME;
+                self.idle(0.5, 2.5);
+            }
             Act::Hang => {
                 if self.rng.chance(0.5) {
                     self.start(Act::Slide);

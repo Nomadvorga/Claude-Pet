@@ -814,6 +814,85 @@ fn reading_and_the_phone_show_what_he_holds() {
 }
 
 #[test]
+fn pastimes_show_what_he_holds() {
+    for (name, item, frames) in [
+        ("coffee", Item::Mug, 2),
+        ("yoyo", Item::Yoyo, 5),
+        ("rope", Item::Rope, 2),
+        ("weights", Item::Barbell, 3),
+        ("hoop", Item::Hoop, 2),
+        ("umbrella", Item::Umbrella, 1),
+        ("bubbles", Item::Wand, 1),
+        ("photo", Item::Camera, 2),
+        ("skate", Item::Board, 1),
+    ] {
+        let mut brain = fresh();
+        let seen = perform(&mut brain, name, &day());
+        for frame in 0..frames {
+            assert!(seen.items.contains(&(item, frame)), "{name} {frame}");
+        }
+        assert_eq!(brain.view().item, Item::None, "{name}");
+    }
+}
+
+#[test]
+fn pastimes_leave_their_marks() {
+    let mut brain = fresh();
+    let seen = perform(&mut brain, "umbrella", &day());
+    assert!(seen.glyphs.contains(&Glyph::Drop) && seen.poses.contains(&Pose::Hug));
+    let mut brain = fresh();
+    assert!(perform(&mut brain, "bubbles", &day()).glyphs.contains(&Glyph::Soap));
+    let mut brain = fresh();
+    assert!(perform(&mut brain, "photo", &day()).glyphs.contains(&Glyph::Flash));
+    let mut brain = fresh();
+    let seen = perform(&mut brain, "skate", &day());
+    assert!(seen.moved > 100.0 && seen.then == (State::Act, Some(Act::Skid)));
+    // Meditating he hangs in the air with his eyes shut, and lands after.
+    let mut brain = fresh();
+    assert!(brain.do_action("meditate"));
+    let mut highest = 0;
+    watch(&mut brain, 5.0, &day(), |brain| {
+        assert_eq!(brain.view().pose, Pose::Sleep);
+        highest = highest.min(brain.view().dy);
+    });
+    assert!(highest <= -3 && brain.view().dy < 0);
+    assert!(run_until(&mut brain, 10.0, &day(), |brain| !acting(brain, Act::Meditate)));
+    assert_eq!((brain.view().pose, brain.view().dy), (Pose::Squash, 0));
+}
+
+#[test]
+fn balloons_fly_off_or_burst_and_fish_bite_or_not() {
+    let (mut flown, mut burst, mut caught, mut skunked) = (false, false, false, false);
+    for seed in 0..30 {
+        let mut brain = make_brain(seed);
+        stand_at(&mut brain, 400.0);
+        let seen = perform(&mut brain, "balloon", &day());
+        assert!(seen.items.contains(&(Item::Balloon, 0)) && seen.items.contains(&(Item::Balloon, 1)));
+        if seen.glyphs.contains(&Glyph::Pop) {
+            burst = true;
+            assert!(seen.poses.contains(&Pose::Surprised) && !seen.items.contains(&(Item::Balloon, 2)));
+        } else {
+            flown = true;
+            assert!(seen.items.contains(&(Item::Balloon, 2)) && seen.items.contains(&(Item::Balloon, 3)));
+        }
+
+        let mut brain = make_brain(seed);
+        stand_at(&mut brain, 400.0);
+        let seen = perform(&mut brain, "fish", &day());
+        assert!(seen.items.contains(&(Item::Rod, 0)));
+        if seen.then == (State::Act, Some(Act::Sigh)) {
+            skunked = true;
+            assert!(!seen.items.contains(&(Item::Rod, 2)) && seen.poses.contains(&Pose::SadSit));
+        } else {
+            caught = true;
+            assert!(seen.items.contains(&(Item::Rod, 2)) && seen.bubbles.contains(&Bubble::Yay));
+            assert!(seen.glyphs.contains(&Glyph::Bang));
+        }
+    }
+    assert!(flown && burst && caught && skunked);
+}
+
+#[test]
 fn dozing_off_on_his_feet_ends_with_a_jolt() {
     let mut brain = fresh();
     let seen = perform(&mut brain, "doze", &day());
