@@ -98,6 +98,10 @@ pub(super) enum Act {
     Perch,
     /// Shaking his tail before a pounce.
     Wiggle,
+    /// Stroking the cat.
+    Stroke,
+    /// Hide and seek behind the edge of the screen.
+    Hide,
 }
 
 const FOREVER: (f32, f32) = (f32::INFINITY, f32::INFINITY);
@@ -123,6 +127,8 @@ impl Act {
             Act::Hum => (4.0, 8.0),
             Act::Dance | Act::Nap | Act::Climb | Act::Slide | Act::Perch => FOREVER,
             Act::Wiggle => (0.7, 0.7),
+            Act::Stroke => (2.4, 2.4),
+            Act::Hide => (HIDE_BACK + 0.9, HIDE_BACK + 0.9),
             Act::Sneeze => (1.3, 1.3),
             Act::Yawn => (1.6, 1.6),
             Act::Hiccup => (2.6, 3.6),
@@ -245,6 +251,8 @@ pub(super) const BITE_LEFT: f32 = 2.2;
 pub(super) const CATCH_LEFT: f32 = 1.5;
 /// Seconds before the end that a balloon is let go, or bursts.
 pub(super) const BALLOON_LEFT: f32 = 0.6;
+/// When he is back from behind the edge of the screen.
+pub(super) const HIDE_BACK: f32 = 5.6;
 pub(super) const OLLIE_AT: f32 = 1.0;
 pub(super) const OLLIE_TIME: f32 = 0.4;
 
@@ -261,6 +269,9 @@ pub(super) enum Cmd {
     Gift,
     Butterfly,
     Bird,
+    Cat,
+    /// Go to a side of the screen and hide behind it.
+    Hide,
     /// Jump up onto a ledge nearby.
     Ledge,
     HopDown,
@@ -341,6 +352,9 @@ pub(super) const COMMANDS: &[(&str, Cmd)] = &[
     ("gift", Cmd::Gift),
     ("butterfly", Cmd::Butterfly),
     ("bird", Cmd::Bird),
+    ("cat", Cmd::Cat),
+    ("hide", Cmd::Hide),
+    ("stroke", Cmd::Act(Act::Stroke)),
     ("ledge", Cmd::Ledge),
     ("hopdown", Cmd::HopDown),
     ("climb", Cmd::Climb),
@@ -354,6 +368,7 @@ impl Brain {
             ("Give a cookie", "cookie"),
             ("Give a gift", "gift"),
             ("Call a bird", "bird"),
+            ("Call a cat", "cat"),
             ("Dance", "hum"),
             ("Jump", "jump"),
             ("Flip", "flip"),
@@ -366,6 +381,8 @@ impl Brain {
             ("Peek", "peek"),
             ("Stretch", "stretch"),
             ("Push-ups", "pushups"),
+            ("Climb the wall", "climb"),
+            ("Hide and seek", "hide"),
             ("Juggle", "juggle"),
             ("Bubble gum", "gum"),
             ("Blow bubbles", "bubbles"),
@@ -378,14 +395,19 @@ impl Brain {
             ("Go fishing", "fish"),
             ("Take a photo", "photo"),
             ("Umbrella", "umbrella"),
+            ("Plant a flower", "plant"),
             ("Coffee break", "coffee"),
             ("Meditate", "meditate"),
             ("Read", "read"),
-            ("Plant a flower", "plant"),
-            ("Climb the wall", "climb"),
             ("Sit", "sit"),
             ("Sleep", "sleep"),
         ]
+    }
+
+    /// How the "Do" menu is split up: each group's title and how many of
+    /// `menu_actions`, in order, belong to it.
+    pub fn menu_groups() -> &'static [(&'static str, usize)] {
+        &[("Give and call", 5), ("Moves", 14), ("Play", 13), ("Rest", 5)]
     }
 
     /// Start an action by name. False if the pet can't right now.
@@ -405,6 +427,7 @@ impl Brain {
             Cmd::Gift => return self.drop_gift(),
             Cmd::Butterfly => return self.release_butterfly(),
             Cmd::Bird => return self.call_bird(),
+            Cmd::Cat => return self.call_cat(),
             _ => {}
         }
         if matches!(self.state, State::Held | State::Fall) || self.wall != 0 {
@@ -448,7 +471,8 @@ impl Brain {
                 self.hop_down(side);
             }
             Cmd::Climb => return self.seek_wall(),
-            Cmd::Ball | Cmd::Cookie | Cmd::Gift | Cmd::Butterfly | Cmd::Bird => {}
+            Cmd::Hide => return self.seek_edge(),
+            Cmd::Ball | Cmd::Cookie | Cmd::Gift | Cmd::Butterfly | Cmd::Bird | Cmd::Cat => {}
         }
         true
     }
@@ -546,6 +570,12 @@ impl Brain {
         add(act(Act::Photo), if self.cursor.is_some() { 2.0 } else { 0.5 });
         add(act(Act::Fish), if on_ledge { 4.0 } else { 2.5 });
         add(act(Act::Skate), if on_ledge { 0.0 } else { 2.5 * bouncy });
+        if self.find(PropKind::Cat).is_none() {
+            add(Cmd::Cat, 2.0);
+        }
+        if !on_ledge {
+            add(Cmd::Hide, 2.5);
+        }
         if self.night {
             add(act(Act::Doze), 8.0);
             add(act(Act::Stargaze), 6.0);
@@ -566,7 +596,7 @@ impl Brain {
         }
         if on_ledge {
             add(act(Act::Dangle), 8.0);
-            add(Cmd::HopDown, 4.0);
+            add(Cmd::HopDown, 9.0);
         } else {
             add(Cmd::Climb, 2.0 * bouncy);
             if self.find(PropKind::Flower).is_none() {
@@ -811,6 +841,11 @@ impl Brain {
                 }
             }
             Act::Perch if !self.bird_on_head() => self.state_left = 0.0,
+            Act::Stroke if t < 1.8 && self.every(0.45, dt, true) => {
+                let x = if self.facing >= 0 { front + 1.0 } else { front - 3.0 };
+                self.spawn_low(Glyph::SmallHeart, x, top + 3.0, 0.0, -6.0, 0.0, 0.8);
+            }
+            Act::Hide if self.passed(HIDE_BACK, dt) => self.say(Bubble::Hi, 0.9),
             Act::Skate => {
                 self.x += dir * 190.0 * self.k * dt;
                 let (low, high) = self.lane();
@@ -920,9 +955,9 @@ impl Brain {
             Goal::Cookie => self.reach_prop(PropKind::Cookie, Act::Eat),
             Goal::Gift => self.reach_prop(PropKind::Gift, Act::Open),
             Goal::Ball => self.idle(0.1, 0.3),
-            Goal::Pounce => {
-                let side = self.facing;
-                self.begin(Act::Wiggle);
+            Goal::Pounce => self.begin(Act::Wiggle),
+            Goal::Hide(side) => {
+                self.begin(Act::Hide);
                 self.facing = side;
             }
             Goal::Ledge(ledge) => {
@@ -1018,6 +1053,28 @@ impl Brain {
         self.target_x = Some(target);
         self.facing = side;
         self.state_left = 10.0;
+        if target == self.x {
+            self.arrive();
+        }
+        true
+    }
+
+    /// Walk to the nearer side of the screen and hide behind it.
+    fn seek_edge(&mut self) -> bool {
+        if self.support.is_some() {
+            return false;
+        }
+        let (low, high) = self.lane();
+        let side: i8 = if self.x - low <= high - self.x { -1 } else { 1 };
+        let target = if side < 0 { low } else { high };
+        self.queue = [None; 3];
+        self.state = State::Walk;
+        self.act = None;
+        self.gait = if (target - self.x).abs() > 3.0 * self.width { Gait::Run } else { Gait::Sneak };
+        self.goal = Goal::Hide(side);
+        self.target_x = Some(target);
+        self.facing = side;
+        self.state_left = 14.0;
         if target == self.x {
             self.arrive();
         }

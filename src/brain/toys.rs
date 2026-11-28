@@ -24,7 +24,7 @@ pub(super) struct PropSim {
     pub to_y: f32,
     /// Which colour.
     pub variant: u8,
-    /// What a bird is up to.
+    /// What a bird or a cat is up to.
     pub phase: u8,
     /// Seconds left of a small thing it does where it is (a bird's peck).
     pub busy: f32,
@@ -54,7 +54,14 @@ impl Brain {
         if self.prop_count == MAX_PROPS {
             let passing: &[PropKind] = match kind {
                 PropKind::Ball | PropKind::Cookie | PropKind::Gift => {
-                    &[PropKind::Firework, PropKind::Star, PropKind::Butterfly, PropKind::Bird, PropKind::Flower]
+                    &[
+                        PropKind::Firework,
+                        PropKind::Star,
+                        PropKind::Butterfly,
+                        PropKind::Bird,
+                        PropKind::Cat,
+                        PropKind::Flower,
+                    ]
                 }
                 PropKind::Flower => {
                     &[PropKind::Firework, PropKind::Star, PropKind::Butterfly, PropKind::Bird]
@@ -95,6 +102,7 @@ impl Brain {
             PropKind::Flower => false,
             PropKind::Butterfly | PropKind::Star | PropKind::Firework => true,
             PropKind::Bird => matches!(self.sims[index].phase, friend::ARRIVING | friend::LEAVING),
+            PropKind::Cat => matches!(self.sims[index].phase, friend::CAT_WALKING | friend::CAT_LEAVING),
         }
     }
 
@@ -572,6 +580,7 @@ impl Brain {
                 stage < FIREWORK_STAGES
             }
             PropKind::Bird => self.tick_bird(&mut prop, &mut sim, dt),
+            PropKind::Cat => self.tick_cat(&mut prop, &mut sim, dt),
         };
         prop.x = prop.x.max(left).min(right);
         prop.y = prop.y.max(top).min(floor);

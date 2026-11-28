@@ -152,9 +152,9 @@ fn every_action_can_be_started_and_ends() {
         assert!(brain.do_action(name), "{name}");
         let props = brain.props().len();
         let started = doing(&brain);
-        if matches!(name, "butterfly" | "bird") {
+        if matches!(name, "butterfly" | "bird" | "cat") {
             assert_eq!(props, 1);
-            assert!(run_until(&mut brain, 60.0, &senses, |brain| brain.props().is_empty()), "{name}");
+            assert!(run_until(&mut brain, 150.0, &senses, |brain| brain.props().is_empty()), "{name}");
             continue;
         }
         assert_ne!(started, (State::Idle, None), "{name}");
@@ -169,6 +169,8 @@ fn every_action_can_be_started_and_ends() {
         assert!(!label.is_empty());
         assert!(COMMANDS.iter().any(|&(known, _)| known == name), "{name}");
     }
+    let grouped: usize = Brain::menu_groups().iter().map(|&(_, count)| count).sum();
+    assert_eq!(grouped, Brain::menu_actions().len());
 }
 
 #[test]
@@ -1052,6 +1054,95 @@ fn a_still_mouse_nearby_gets_stalked_and_pounced_on() {
     brain.tick(FRAME, &mouse_at(705.0, 580.0));
     assert!(acting(&brain, Act::Look));
     assert_eq!(brain.view().bubble, Bubble::Ask);
+}
+
+#[test]
+fn a_cat_comes_to_be_stroked_and_slips_out_past_the_edge() {
+    for seed in 0..6 {
+        let mut brain = make_brain(seed);
+        stand_at(&mut brain, 400.0);
+        assert!(brain.do_action("cat"));
+        let (mut poses, mut hearts, mut stroked) = (HashSet::new(), false, false);
+        let gone = (0..ticks(150.0, FRAME)).any(|_| {
+            brain.tick(FRAME, &day());
+            assert_inside(&brain);
+            let cat = brain.props().iter().find(|prop| prop.kind == PropKind::Cat);
+            poses.extend(cat.map(|cat| cat.frame % sprites::CAT_POSES));
+            if acting(&brain, Act::Stroke) {
+                stroked = true;
+                hearts |= count(&brain, Glyph::SmallHeart) > 0;
+                // It sits right against him, on the side he leans to.
+                let cat = cat.unwrap();
+                let size = PROP_SIZE as f32 * brain.unit;
+                let spot = if brain.facing > 0 { brain.x + brain.width } else { brain.x - size };
+                assert_eq!((cat.x, cat.frame % sprites::CAT_POSES), (spot, 2));
+            }
+            cat.is_none()
+        });
+        assert!(gone, "it leaves in the end");
+        assert!(stroked && hearts, "seed {seed}");
+        for pose in [0, 1, 2, 4, 5] {
+            assert!(poses.contains(&pose), "pose {pose}");
+        }
+    }
+}
+
+#[test]
+fn the_cat_curls_up_beside_him_while_he_sleeps() {
+    let away = Senses { idle_seconds: 1000.0, ..day() };
+    let mut brain = fresh();
+    assert!(brain.do_action("nap"));
+    assert!(brain.do_action("cat"));
+    let curled = |brain: &Brain| {
+        brain.props().iter().any(|prop| prop.kind == PropKind::Cat && prop.frame % sprites::CAT_POSES == 3)
+    };
+    assert!(run_until(&mut brain, 40.0, &away, curled));
+    assert!(acting(&brain, Act::Nap) && !brain.lively());
+    // However long he sleeps, it stays.
+    run_with(&mut brain, 120.0, &away);
+    assert!(curled(&brain) && acting(&brain, Act::Nap));
+}
+
+#[test]
+fn hide_and_seek_takes_him_behind_the_edge_of_the_screen() {
+    let mut brain = fresh();
+    stand_at(&mut brain, 150.0);
+    assert!(brain.do_action("hide"));
+    assert_eq!(brain.goal, Goal::Hide(-1));
+    assert!(run_until(&mut brain, 10.0, &day(), |brain| acting(brain, Act::Hide)));
+    assert_eq!(brain.x, 0.0);
+    let mut shifts = HashSet::new();
+    let mut eyes = HashSet::new();
+    let mut greeted = false;
+    watch(&mut brain, 6.0, &day(), |brain| {
+        let view = brain.view();
+        shifts.insert(view.dx);
+        if view.dx == -9 {
+            eyes.insert(view.facing);
+        }
+        greeted |= view.bubble == Bubble::Hi && view.dx == 0;
+        assert_eq!(brain.x, 0.0);
+    });
+    assert!(shifts.contains(&-16) && shifts.contains(&-9) && shifts.contains(&0));
+    assert_eq!(eyes, HashSet::from([1]), "he peeks back in");
+    assert!(greeted);
+    assert!(run_until(&mut brain, 2.0, &day(), |brain| !acting(brain, Act::Hide)));
+
+    // From the right half he goes right, and never from a window top.
+    let mut brain = fresh();
+    stand_at(&mut brain, 600.0);
+    assert!(brain.do_action("hide"));
+    assert_eq!(brain.goal, Goal::Hide(1));
+    assert!(run_until(&mut brain, 10.0, &day(), |brain| acting(brain, Act::Hide)));
+    run(&mut brain, 1.0);
+    assert_eq!((brain.view().dx, brain.x), (16, brain.right_edge()));
+    let mut brain = fresh();
+    let ledge = Ledge { left: 100.0, right: 500.0, y: 400.0 };
+    brain.set_ledges(&[ledge]);
+    brain.x = 300.0;
+    brain.y = ledge.y - brain.height;
+    brain.support = Some(ledge);
+    assert!(!brain.do_action("hide"));
 }
 
 #[test]

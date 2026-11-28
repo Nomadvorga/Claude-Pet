@@ -1,15 +1,22 @@
-//! A small bird that drops by: it lands near him or on his head, hops and
-//! pecks about, rides along if he walks, and flies off again.
+//! His visitors. A small bird drops by: it lands near him or on his head,
+//! hops and pecks about, rides along if he walks, and flies off again. A cat
+//! wanders in along the floor, sits by him to be stroked, curls up beside
+//! him when he sleeps, and slips out past the edge of the screen.
 
 use super::acts::Act;
 use super::toys::PropSim;
 use super::{Brain, Gait, Goal, State};
-use crate::sprites::{self, Prop, PropKind, BIRD_POSES, HAT_ROWS};
+use crate::sprites::{self, Prop, PropKind, BIRD_POSES, CAT_POSES, HAT_ROWS};
 
 pub(super) const ARRIVING: u8 = 0;
 pub(super) const ON_GROUND: u8 = 1;
 pub(super) const ON_HEAD: u8 = 2;
 pub(super) const LEAVING: u8 = 3;
+
+pub(super) const CAT_WALKING: u8 = 0;
+const CAT_SITTING: u8 = 1;
+const CAT_ASLEEP: u8 = 2;
+pub(super) const CAT_LEAVING: u8 = 3;
 
 const FLY_SPEED: f32 = 300.0;
 const PECK_TIME: f32 = 0.25;
@@ -129,7 +136,10 @@ impl Brain {
                         sim.busy = PECK_TIME;
                     }
                 }
-                if charged && gap.abs() < 1.5 * self.width {
+                let cat_near = self
+                    .find(PropKind::Cat)
+                    .is_some_and(|cat| (self.props[cat].x - prop.x).abs() < 2.0 * self.width);
+                if (charged && gap.abs() < 1.5 * self.width) || cat_near {
                     self.bird_leaves(prop, sim);
                 } else if sim.age > sim.life * GROUND_SHARE {
                     // Up onto his head if he keeps still, else away.
@@ -185,6 +195,143 @@ impl Brain {
         } else {
             self.facing = if bird_x >= self.x { 1 } else { -1 };
             self.begin(Act::Greet);
+        }
+    }
+
+    // ---- the cat ----
+
+    pub(super) fn call_cat(&mut self) -> bool {
+        if self.find(PropKind::Cat).is_some() {
+            return true;
+        }
+        let from_left = self.rng.side() < 0;
+        let x = if from_left { self.bounds.left } else { self.bounds.right };
+        let sim = PropSim {
+            vx: if from_left { 1.0 } else { -1.0 },
+            life: self.rng.range(25.0, 45.0),
+            to_x: self.cat_spot(x),
+            variant: self.rng.below(3) as u8,
+            ..PropSim::default()
+        };
+        self.add_prop(PropKind::Cat, x, self.bounds.floor, sim).is_some()
+    }
+
+    /// The place right beside him on the side the cat comes from, or on the
+    /// other side when there is no room.
+    fn cat_spot(&self, cat_x: f32) -> f32 {
+        let size = self.prop_size();
+        let (left, right) = (self.x - size, self.x + self.width);
+        let fits_left = left >= self.bounds.left;
+        let fits_right = right + size <= self.bounds.right;
+        if fits_left && (cat_x < self.x || !fits_right) {
+            left
+        } else {
+            right
+        }
+    }
+
+    /// Is a cat here sitting right beside him, down on the same floor?
+    fn cat_is_beside(&self, cat_x: f32) -> bool {
+        let size = self.prop_size();
+        let near = |spot: f32| (cat_x - spot).abs() < self.unit;
+        self.support.is_none()
+            && self.wall == 0
+            && !matches!(self.state, State::Held | State::Fall)
+            && (near(self.x - size) || near(self.x + self.width))
+    }
+
+    /// Move the cat; false when it is gone.
+    pub(super) fn tick_cat(&mut self, prop: &mut Prop, sim: &mut PropSim, dt: f32) -> bool {
+        let size = self.prop_size();
+        let (left, right) = (self.bounds.left, self.bounds.left.max(self.bounds.right - size));
+        prop.y = self.bounds.floor - size;
+        sim.timer -= dt;
+        sim.busy = (sim.busy - dt).max(0.0);
+        let asleep = self.state == State::Act && matches!(self.act, Some(Act::Sleep | Act::Nap));
+        let charged = self.state == State::Walk
+            && self.gait == Gait::Run
+            && (prop.x - self.x).abs() < 2.0 * self.width;
+        let mut pose = 2;
+        match sim.phase {
+            CAT_WALKING | CAT_LEAVING => {
+                let leaving = sim.phase == CAT_LEAVING;
+                let to_x = sim.to_x.max(left).min(right);
+                let gap = to_x - prop.x;
+                let step = if leaving { 110.0 } else { 60.0 } * self.k * dt;
+                if gap.abs() > step {
+                    sim.vx = gap.signum();
+                    prop.x += sim.vx * step;
+                    pose = (sim.age / 0.18) as u8 % 2;
+                } else if !leaving {
+                    prop.x = to_x;
+                    sim.phase = CAT_SITTING;
+                    sim.timer = self.rng.range(2.0, 5.0);
+                    self.cat_sat(prop.x, sim);
+                } else if !sim.rest {
+                    // At the edge: out of sight bit by bit.
+                    prop.x = to_x;
+                    sim.rest = true;
+                    sim.busy = 0.4;
+                    pose = 4;
+                } else if sim.busy > 0.0 {
+                    pose = if sim.busy > 0.2 { 4 } else { 5 };
+                } else {
+                    return false;
+                }
+            }
+            CAT_SITTING => {
+                let stroked = self.state == State::Act && self.act == Some(Act::Stroke);
+                if sim.age > sim.life && !asleep && !stroked {
+                    let to_left = prop.x + size / 2.0 < (self.bounds.left + self.bounds.right) / 2.0;
+                    sim.phase = CAT_LEAVING;
+                    sim.rest = false;
+                    sim.to_x = if to_left { left } else { right };
+                    sim.vx = if to_left { -1.0 } else { 1.0 };
+                } else if sim.timer <= 0.0 && !stroked {
+                    let beside = self.cat_is_beside(prop.x);
+                    if beside && (asleep || self.rng.chance(0.3)) {
+                        sim.phase = CAT_ASLEEP;
+                        sim.timer = self.rng.range(6.0, 12.0);
+                    } else {
+                        // Off somewhere else, back to him more often than not.
+                        sim.to_x = if !beside && (asleep || self.rng.chance(0.6)) {
+                            self.cat_spot(prop.x)
+                        } else {
+                            prop.x + self.rng.range(-3.0, 3.0) * self.width
+                        };
+                        sim.phase = CAT_WALKING;
+                    }
+                }
+            }
+            _ => {
+                pose = 3;
+                if asleep {
+                    // It stays for as long as he sleeps.
+                    sim.age -= dt;
+                }
+                if (!asleep && sim.timer <= 0.0) || charged {
+                    sim.phase = CAT_SITTING;
+                    sim.timer = self.rng.range(1.0, 2.5);
+                }
+            }
+        }
+        prop.frame = pose + if sim.vx < 0.0 { CAT_POSES } else { 0 } + 2 * CAT_POSES * sim.variant;
+        true
+    }
+
+    /// The cat has sat down: if it is beside him and he is free, he strokes it.
+    fn cat_sat(&mut self, cat_x: f32, sim: &mut PropSim) {
+        if !self.cat_is_beside(cat_x) {
+            return;
+        }
+        let side: i8 = if cat_x >= self.x { 1 } else { -1 };
+        // It sits facing him.
+        sim.vx = -f32::from(side);
+        let free = self.state == State::Idle || (self.state == State::Walk && self.goal == Goal::None);
+        if free && !self.music {
+            self.begin(Act::Stroke);
+            self.facing = side;
+            sim.timer = sim.timer.max(3.0);
         }
     }
 }

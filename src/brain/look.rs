@@ -514,6 +514,35 @@ impl Brain {
                     Look::front(Pose::Happy)
                 }
             }
+            Act::Stroke => {
+                if t < 1.8 {
+                    Look::of(if step(0.3) % 2 == 0 { Pose::Bow } else { Pose::Crouch }).eye(dir)
+                } else {
+                    Look::of(Pose::Happy).eye(dir)
+                }
+            }
+            Act::Hide => {
+                // How many columns of him are past the edge of the screen.
+                const GONE: f32 = sprites::WIDTH as f32;
+                const PEEKING: f32 = 9.0;
+                let back = acts::HIDE_BACK;
+                let past = if t < 0.5 {
+                    t / 0.5 * GONE
+                } else if t < 2.0 || (3.2..3.9).contains(&t) {
+                    GONE
+                } else if t < back - 0.4 {
+                    PEEKING
+                } else if t < back {
+                    (back - t) / 0.4 * PEEKING
+                } else {
+                    0.0
+                };
+                if t < back {
+                    Look::of(Pose::Stand).eye(-dir).shift(dir * past.round() as i8, 0)
+                } else {
+                    Look::front(Pose::Cheer).shift(0, -(step(0.12) % 2) as i8)
+                }
+            }
             Act::Wiggle => Look::of(Pose::Crouch).eye(dir).shift((step(0.08) % 2 * 2 - 1) as i8, 0),
             Act::Skate => {
                 let ollie = (t - acts::OLLIE_AT) / acts::OLLIE_TIME;

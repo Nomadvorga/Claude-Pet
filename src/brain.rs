@@ -129,6 +129,8 @@ enum Goal {
     Ball,
     /// A spot short of a mouse that lies still, to pounce on it from.
     Pounce,
+    /// A side of the screen to hide behind: -1 left, 1 right.
+    Hide(i8),
     Ledge(Ledge),
     /// A side of the screen to climb: -1 left, 1 right.
     Wall(i8),

@@ -241,7 +241,14 @@ pub fn build(state: &MenuState) -> Option<HMENU> {
         }
         add(menu, checked(state.party), ID_PARTY as usize, "Party mode");
         if let Some(sub) = submenu(menu, "Do") {
-            for (id, (label, _)) in (ID_DO..).zip(Brain::menu_actions()) {
+            let mut actions = (ID_DO..).zip(Brain::menu_actions());
+            for &(title, count) in Brain::menu_groups() {
+                let group = submenu(sub, title).unwrap_or(sub);
+                for (id, (label, _)) in actions.by_ref().take(count) {
+                    add(group, MF_STRING, id as usize, label);
+                }
+            }
+            for (id, (label, _)) in actions {
                 add(sub, MF_STRING, id as usize, label);
             }
         }

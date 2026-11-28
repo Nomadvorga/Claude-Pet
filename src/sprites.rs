@@ -967,6 +967,8 @@ pub enum PropKind {
     Firework,
     /// A small bird that visits him.
     Bird,
+    /// A cat that wanders in along the floor.
+    Cat,
 }
 
 /// A prop on the screen: `x`, `y` are the screen pixels of its top-left corner.
@@ -1006,6 +1008,23 @@ pub fn prop_frames(kind: PropKind) -> u8 {
         PropKind::Star => 2,
         PropKind::Firework => 16,
         PropKind::Bird => BIRD_POSES * 2 * BIRD_TINTS.len() as u8,
+        PropKind::Cat => CAT_POSES * 2 * CAT_TINTS.len() as u8,
+    }
+}
+
+/// A cat's frame is its pose (two steps, sitting, asleep, and two of going
+/// out of sight past the edge of the screen), plus `CAT_POSES` when it
+/// faces left, plus twice that for each colour.
+pub const CAT_POSES: u8 = 6;
+const CAT_TINTS: [u8; 3] = [GREY, TAN, DARK];
+
+/// Does this frame of a prop face left? Such frames are drawn facing right
+/// and turned round.
+fn faces_left(prop: &Prop) -> bool {
+    match prop.kind {
+        PropKind::Bird => prop.frame / BIRD_POSES % 2 == 1,
+        PropKind::Cat => prop.frame / CAT_POSES % 2 == 1,
+        _ => false,
     }
 }
 
@@ -1091,6 +1110,15 @@ fn prop_art(kind: PropKind, frame: u8) -> (&'static [&'static str], u8) {
             };
             (art, BIRD_TINTS[(frame / (2 * BIRD_POSES)) as usize % BIRD_TINTS.len()])
         }
+        PropKind::Cat => {
+            let art: &[&str] = match frame % CAT_POSES {
+                1 => &["X....X.X", "X....XXX", ".X...XKX", ".XXXXXXX", ".XXXXXX.", ".XX..X.X"],
+                2 => &["....X.X.", "....XXX.", "....XKX.", "...XXXX.", "X.XXXXX.", ".XXXXXX."],
+                3 => &["..XXXX..", ".XXXXXXX", "XXXXXXKX", ".XXXXXX."],
+                _ => &["X....X.X", "X....XXX", ".X...XKX", ".XXXXXXX", ".XXXXXX.", ".X.X.XX."],
+            };
+            (art, CAT_TINTS[(frame / (2 * CAT_POSES)) as usize % CAT_TINTS.len()])
+        }
     }
 }
 
@@ -1099,8 +1127,14 @@ fn prop_art(kind: PropKind, frame: u8) -> (&'static [&'static str], u8) {
 pub fn compose_prop(prop: &Prop, canvas: &mut PropCanvas) {
     canvas.cells = [[0; PROP_SIZE]; PROP_SIZE];
     let (art, tint) = prop_art(prop.kind, prop.frame % prop_frames(prop.kind));
-    stamp(&mut canvas.cells, art, 0, (PROP_SIZE - art.len()) as i32, tint);
-    if prop.kind == PropKind::Bird && prop.frame / BIRD_POSES % 2 == 1 {
+    // A cat going out of sight is drawn part of the way past the edge.
+    let past = match (prop.kind, prop.frame % CAT_POSES) {
+        (PropKind::Cat, 4) => 3,
+        (PropKind::Cat, 5) => 6,
+        _ => 0,
+    };
+    stamp(&mut canvas.cells, art, past, (PROP_SIZE - art.len()) as i32, tint);
+    if faces_left(prop) {
         for row in &mut canvas.cells {
             row.reverse();
         }
@@ -1324,6 +1358,7 @@ mod tests {
             PropKind::Star,
             PropKind::Firework,
             PropKind::Bird,
+            PropKind::Cat,
         ];
         let mut canvas = PropCanvas::new();
         for kind in kinds {
@@ -1385,6 +1420,7 @@ mod tests {
             (PropKind::Star, 2),
             (PropKind::Firework, 8),
             (PropKind::Bird, 8),
+            (PropKind::Cat, 12),
         ] {
             for frame in 0..frames {
                 compose_prop(&Prop { kind, frame, x: 0.0, y: 0.0 }, &mut canvas);
