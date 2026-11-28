@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use windows::core::{Error, Result};
 use windows::Win32::Foundation::E_NOTIMPL;
 use windows::Win32::Media::Audio::{
-    eConsole, eRender, IAudioCaptureClient, IAudioClient, IMMDeviceEnumerator, MMDeviceEnumerator,
+    eConsole, eRender, IAudioCaptureClient, IAudioClient, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator,
     AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, WAVEFORMATEX,
     WAVEFORMATEXTENSIBLE, WAVE_FORMAT_PCM,
 };
@@ -36,6 +36,8 @@ const FORGET: f64 = 7.0;
 /// How long to wait before opening the sound output again after it failed or broke off.
 const RETRY_OPEN: Duration = Duration::from_secs(3);
 const RETRY_BROKEN: Duration = Duration::from_millis(500);
+/// How often to look whether the sound now goes to other speakers.
+const CHECK_OUTPUT: Duration = Duration::from_secs(2);
 /// The smoothed loudness above which sound counts as audible.
 const AUDIBLE: f32 = 0.004;
 const MAX_BEATS: usize = 64;
@@ -195,10 +197,34 @@ impl Layout {
     }
 }
 
+/// The sound output that Windows plays to unless an app chooses another, and
+/// the name Windows knows it by.
+unsafe fn default_output(devices: &IMMDeviceEnumerator) -> Result<(IMMDevice, Vec<u16>)> {
+    unsafe {
+        let device = devices.GetDefaultAudioEndpoint(eRender, eConsole)?;
+        let id = device.GetId()?;
+        let name = if id.is_null() { Vec::new() } else { id.as_wide().to_vec() };
+        CoTaskMemFree(Some(id.0 as *const c_void));
+        Ok((device, name))
+    }
+}
+
+/// What to do after a look at the sound that arrived.
+enum Next {
+    Sleep(Duration),
+    /// The sound now goes to other speakers: open those.
+    Reopen,
+}
+
 /// The open sound output, with the beat finder for its sound.
 struct Capture {
-    client: IAudioClient,
+    // In this order, because the parts are let go from the top down and
+    // Windows wants the client let go last.
     packets: IAudioCaptureClient,
+    client: IAudioClient,
+    devices: IMMDeviceEnumerator,
+    output: Vec<u16>,
+    checked: Instant,
     layout: Layout,
     tracker: BeatTracker,
     last_data: Instant,
@@ -210,7 +236,7 @@ impl Capture {
     fn open() -> Result<Capture> {
         unsafe {
             let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-            let device = devices.GetDefaultAudioEndpoint(eRender, eConsole)?;
+            let (device, output) = default_output(&devices)?;
             let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
             let format = client.GetMixFormat()?;
             if format.is_null() {
@@ -226,8 +252,11 @@ impl Capture {
             let packets: IAudioCaptureClient = client.GetService()?;
             client.Start()?;
             Ok(Capture {
-                client,
                 packets,
+                client,
+                devices,
+                output,
+                checked: Instant::now(),
                 layout,
                 tracker: BeatTracker::new(layout.rate),
                 last_data: Instant::now(),
@@ -236,8 +265,8 @@ impl Capture {
         }
     }
 
-    /// Take in the sound that arrived; return how long to sleep before the next look.
-    fn read(&mut self, shared: &Shared, samples: &mut Vec<f32>, found: &mut Vec<f32>) -> Result<Duration> {
+    /// Take in the sound that arrived; say how long to sleep before the next look.
+    fn read(&mut self, shared: &Shared, samples: &mut Vec<f32>, found: &mut Vec<f32>) -> Result<Next> {
         let mut arrived = false;
         for _ in 0..MAX_PACKETS {
             if unsafe { self.packets.GetNextPacketSize() }? == 0 {
@@ -261,14 +290,22 @@ impl Capture {
         }
 
         let now = Instant::now();
+        if now.saturating_duration_since(self.checked) >= CHECK_OUTPUT {
+            self.checked = now;
+            // Sound sent to newly plugged-in headphones never reaches the
+            // old speakers this is listening to.
+            if unsafe { default_output(&self.devices) }.is_ok_and(|(_, name)| name != self.output) {
+                return Ok(Next::Reopen);
+            }
+        }
         if arrived {
             self.last_data = now;
             self.silence_fed = 0;
-            return Ok(BUSY);
+            return Ok(Next::Sleep(BUSY));
         }
         let gap = now.saturating_duration_since(self.last_data);
         if gap < GAP {
-            return Ok(BUSY);
+            return Ok(Next::Sleep(BUSY));
         }
         // Loopback hands out nothing at all while nothing plays. That is
         // silence, and the beat finder is given it as such, until it has
@@ -279,7 +316,7 @@ impl Capture {
             self.hear(shared, &SILENCE[..count], found);
             self.silence_fed += count as u64;
         }
-        Ok(IDLE)
+        Ok(Next::Sleep(IDLE))
     }
 
     fn hear(&mut self, shared: &Shared, samples: &[f32], found: &mut Vec<f32>) {
@@ -349,7 +386,11 @@ fn run(shared: &Shared) {
         }
         if let Some(open) = capture.as_mut() {
             match open.read(shared, &mut samples, &mut found) {
-                Ok(next) => pause = next,
+                Ok(Next::Sleep(next)) => pause = next,
+                Ok(Next::Reopen) => {
+                    capture = None;
+                    pause = Duration::ZERO;
+                }
                 Err(error) => {
                     // Usually the speakers were unplugged or switched.
                     capture = None;
