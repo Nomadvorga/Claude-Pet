@@ -11,7 +11,7 @@ WIDTH = 16
 HEIGHT = 10
 # Empty space around the pet's box, so particles and small hops have room.
 PAD_X = 4
-PAD_TOP = 12
+PAD_TOP = 16
 CANVAS_W = WIDTH + 2 * PAD_X
 CANVAS_H = HEIGHT + PAD_TOP
 
@@ -25,6 +25,8 @@ COLORS = {
     "Y": "#FFD24A",
     "G": "#CBBFB4",
     "R": "#FF5A4F",
+    "H": "#E0343C",
+    "W": "#FFFFFF",
 }
 
 _BODY_LEFT, _BODY_RIGHT = 2, 13
@@ -149,6 +151,21 @@ GLYPHS = {
 }
 
 
+# New Year hat, in the pet's own columns; its last row sits on top of the head.
+HAT = (
+    ".........HHH....",
+    ".......HHHHHWW..",
+    ".....HHHHHHHWW..",
+    "....HHHHHHHH....",
+    "...WWWWWWWWWW...",
+)
+
+
+def head_top(pose):
+    """Row of the frame where the pet's body starts in this pose."""
+    return HEIGHT - 2 - _BODY_ROWS + _POSES[pose].get("drop", 0)
+
+
 @dataclass(frozen=True)
 class View:
     """Everything needed to draw the pet at one moment.
@@ -163,6 +180,7 @@ class View:
     dy: int = 0
     flip: bool = False
     particles: tuple = ()
+    hat: bool = False
 
 
 @lru_cache(maxsize=2048)
@@ -182,6 +200,14 @@ def compose(view):
 
     for glyph, col, row in view.particles:
         stamp(GLYPHS[glyph], col, row)
-    frame = frame_for(view.pose, view.facing)
-    stamp(frame[::-1] if view.flip else frame, PAD_X + view.dx, PAD_TOP + view.dy)
+    sprite = list(frame_for(view.pose, view.facing))
+    top = PAD_TOP + view.dy
+    if view.hat:
+        sprite = list(HAT) + sprite[head_top(view.pose) :]
+        top += HEIGHT - len(sprite)
+    if view.flip:
+        # Upside down the hat hangs below the box, so the pet is drawn that much higher.
+        sprite.reverse()
+        top = PAD_TOP + view.dy + min(0, HEIGHT - len(sprite))
+    stamp(sprite, PAD_X + view.dx, top)
     return tuple("".join(row) for row in grid)

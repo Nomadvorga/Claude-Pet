@@ -6,7 +6,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from PySide6.QtCore import QPoint, QSettings, Qt  # noqa: E402
 from PySide6.QtGui import QColor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
@@ -17,8 +17,28 @@ from clawdpet.sprites import View  # noqa: E402
 
 
 @pytest.fixture(scope="module")
-def app():
+def app(tmp_path_factory):
+    # Keep the tests away from the real saved settings.
+    QSettings.setDefaultFormat(QSettings.Format.IniFormat)
+    QSettings.setPath(
+        QSettings.Format.IniFormat,
+        QSettings.Scope.UserScope,
+        str(tmp_path_factory.mktemp("settings")),
+    )
     return QApplication.instance() or QApplication([])
+
+
+class FakeWatcher:
+    mode = "music"
+    status = "Music: Band - Song"
+
+    def __init__(self):
+        self.playing = False
+        self.beats = []
+
+    def poll(self):
+        beats, self.beats = self.beats, []
+        return self.playing, beats
 
 
 def test_window_draws_the_pet_on_a_transparent_background(app):
@@ -77,4 +97,68 @@ def test_a_click_without_dragging_is_a_poke_and_the_menu_actions_exist(app):
         fresh.timer.stop()
         assert fresh.brain.do(name), name
         fresh.close()
+    window.close()
+
+
+def test_the_hat_can_be_switched_on_and_is_remembered(app, tmp_path):
+    settings = QSettings(str(tmp_path / "pet.ini"), QSettings.Format.IniFormat)
+    window = PetWindow(scale=6, settings=settings)
+    window.timer.stop()
+    assert not window.brain.hat
+    window.brain.do("sit")
+    window.hat_action.trigger()
+    window.step()
+    assert window.brain.view().hat
+    image = window.grab().toImage()
+    colours = {image.pixelColor(x, y).name().upper() for x in range(0, image.width(), 6) for y in range(0, image.height(), 6)}
+    assert sprites.COLORS["H"] in colours and sprites.COLORS["W"] in colours
+    window.close()
+
+    settings.sync()
+    again = PetWindow(scale=6, settings=QSettings(str(tmp_path / "pet.ini"), QSettings.Format.IniFormat))
+    again.timer.stop()
+    assert again.brain.hat and again.hat_action.isChecked()
+    again.hat_action.trigger()
+    assert not again.brain.hat
+    again.close()
+
+
+def test_the_hat_fits_on_every_pose(app):
+    for pose in sprites.POSES:
+        for flip in (False, True):
+            grid = sprites.compose(View(pose, hat=True, flip=flip, dy=-3))
+            hat = sum(row.count("H") + row.count("W") for row in grid)
+            assert hat == sum(row.count("H") + row.count("W") for row in sprites.HAT), (pose, flip)
+            body = sum(row.count("O") + row.count("K") for row in grid)
+            assert body == sum(row.count("O") + row.count("K") for row in sprites.frame_for(pose))
+
+
+def test_music_from_the_watcher_makes_the_pet_dance_on_its_beats(app, tmp_path):
+    settings = QSettings(str(tmp_path / "pet.ini"), QSettings.Format.IniFormat)
+    watcher = FakeWatcher()
+    window = PetWindow(scale=6, settings=settings, watcher=watcher)
+    window.timer.stop()
+    window.brain.do("sit")
+    window.step()
+    assert window.brain.act == "sit"
+
+    watcher.playing = True
+    watcher.beats = [1.0, 1.0]
+    window.step()
+    assert window.brain.act == "dance" and window.brain.beat_i == 2
+
+    watcher.playing = False
+    window.step()
+    assert window.brain.act != "dance"
+
+    window.party_action.trigger()
+    window.step()
+    assert window.brain.act == "dance"
+
+    window.refresh_menu()
+    labels = [action.text() for action in window.menu.actions()]
+    assert labels[0] == "Music: Band - Song"
+    assert {"New Year hat", "Dance to", "Party mode", "Do", "Quit"} <= set(labels)
+    window.set_dance_to("any")
+    assert watcher.mode == "any" and settings.value("dance_to") == "any"
     window.close()

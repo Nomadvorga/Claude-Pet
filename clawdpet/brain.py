@@ -106,6 +106,7 @@ class Brain:
         # Set from outside: the mouse position in screen pixels, and whether it is night.
         self.cursor = None
         self.night = False
+        self.hat = False
 
         self.running = False
         self.moon = False
@@ -294,7 +295,8 @@ class Brain:
         if self.state == "fall" and self.air == "flip":
             flip = 0.25 * self.air_time < self.air_t < 0.75 * self.air_time
         particles = tuple((p.glyph, round(p.x), round(p.y)) for p in self.particles)
-        return View(pose, self._eye_dir() if eye is None else eye, dx, dy, flip, particles)
+        facing = self._eye_dir() if eye is None else eye
+        return View(pose, facing, dx, dy, flip, particles, self.hat)
 
     def _look(self):
         """Pose, shift in sprite pixels (dx, dy) and eye direction (None: decide from the mouse)."""
@@ -598,7 +600,7 @@ class Brain:
             glyph = self.rng.choice(("note_b", "note_p", "note_y"))
             x = PAD_X + self.rng.uniform(-3, 14)
             self._spawn(glyph, x, PAD_TOP - 5, vx=self.rng.uniform(-2, 2), vy=-7, life=1.2)
-        if self.accent:
+        if strength >= 2.0:
             self._spawn("star", PAD_X + self.rng.uniform(-2, 13), PAD_TOP - 3, vy=-4, life=0.4)
         if self.dance_move == "step":
             right_edge = self.bounds.right - self.width
@@ -610,6 +612,8 @@ class Brain:
     # ---- particles ----
 
     def _spawn(self, glyph, x, y, vx=0.0, vy=0.0, life=1.0):
+        if self.hat and glyph != "dust":
+            y -= len(sprites.HAT) - 1  # start above the hat, not behind it
         if len(self.particles) < 14:
             self.particles.append(Particle(glyph, x, y, vx, vy, life))
 

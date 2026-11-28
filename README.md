@@ -8,7 +8,24 @@ A small pixel pet that lives along the bottom of the screen.
 - Its eyes follow the mouse, and sometimes it runs over to it.
 - Click it to pet or startle it, rub the mouse over it for hearts, drag it
   around, throw it (it bounces) or shake it until it gets dizzy.
-- Right-click for a menu of actions, "Party mode" (dance to a beat) and Quit.
+- When music plays it dances, and on Windows its moves land on the beat of
+  what you hear. Films and YouTube videos don't set it off.
+- The tray icon (and a right-click on the pet) has the menu: New Year hat,
+  what to dance to, "Party mode" (dance right now), a list of actions and Quit.
+
+## Music
+
+"Dance to" in the menu has three choices: music only (the default), any sound,
+or never. The first line of the menu says what the pet thinks is playing.
+
+- Windows: the pet asks the system which app is playing. Music players count;
+  video players and browser tabs that are not a music site don't. The beat
+  comes from the sound output, which needs the `PyAudioWPatch` package from
+  `requirements.txt`; without it the pet dances at its own tempo.
+- macOS: it notices the Music and Spotify apps and dances at its own tempo.
+
+If it doesn't react, run `python -m clawdpet.music` while music plays: it
+prints what it sees for 20 seconds.
 
 ## Run
 

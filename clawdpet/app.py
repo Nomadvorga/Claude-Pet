@@ -1,12 +1,22 @@
 import argparse
 import sys
 
-from PySide6.QtCore import QElapsedTimer, QPoint, QRect, Qt, QTime, QTimer
-from PySide6.QtGui import QColor, QCursor, QGuiApplication, QPainter, QPixmap, QRegion
-from PySide6.QtWidgets import QApplication, QMenu, QWidget
+from PySide6.QtCore import QElapsedTimer, QPoint, QRect, QSettings, Qt, QTime, QTimer
+from PySide6.QtGui import (
+    QActionGroup,
+    QColor,
+    QCursor,
+    QGuiApplication,
+    QIcon,
+    QPainter,
+    QPixmap,
+    QRegion,
+)
+from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 
 from . import sprites
 from .brain import Bounds, Brain
+from .music import MusicWatcher
 
 
 MENU_ACTIONS = (
@@ -21,6 +31,11 @@ MENU_ACTIONS = (
     ("Stretch", "stretch"),
     ("Sit", "sit"),
     ("Sleep", "sleep"),
+)
+DANCE_TO = (
+    ("Music only (not films or YouTube)", "music"),
+    ("Any sound", "any"),
+    ("Never", "off"),
 )
 CLICK_SLOP = 4
 
@@ -54,8 +69,15 @@ def opaque_region(view, scale):
     return region
 
 
+def tray_icon(hat):
+    """The pet's face as a square icon."""
+    side = sprites.WIDTH * 4
+    canvas = render_pixmap(sprites.View(hat=hat), 4)
+    return QIcon(canvas.copy(sprites.PAD_X * 4, canvas.height() - side, side, side))
+
+
 class PetWindow(QWidget):
-    def __init__(self, scale, mask=True):
+    def __init__(self, scale, mask=True, settings=None, watcher=None):
         super().__init__()
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
@@ -84,6 +106,20 @@ class PetWindow(QWidget):
         bounds = Bounds(area.left(), area.right() + 1, area.top(), area.bottom() + 1)
         self.brain = Brain(bounds, sprites.WIDTH * scale, sprites.HEIGHT * scale)
 
+        self.settings = settings if settings is not None else QSettings("clawdpet", "clawdpet")
+        self.brain.hat = self.settings.value("hat", False, type=bool)
+        self.party = False
+        self.watcher = watcher
+        if watcher is not None:
+            watcher.mode = self.settings.value("dance_to", watcher.mode, type=str)
+        self.menu = self.build_menu()
+        self.tray = None
+        if QSystemTrayIcon.isSystemTrayAvailable():
+            self.tray = QSystemTrayIcon(tray_icon(self.brain.hat), self)
+            self.tray.setToolTip("clawdpet")
+            self.tray.setContextMenu(self.menu)
+            self.tray.show()
+
         self.elapsed = QElapsedTimer()
         self.elapsed.start()
         self.timer = QTimer(self)
@@ -97,6 +133,10 @@ class PetWindow(QWidget):
         self.brain.cursor = (cursor.x(), cursor.y())
         hour = QTime.currentTime().hour()
         self.brain.night = hour >= 23 or hour < 7
+        playing, beats = self.watcher.poll() if self.watcher is not None else (False, ())
+        self.brain.set_music(self.party or playing)
+        for strength in beats:
+            self.brain.beat(strength)
         self.brain.tick(dt)
         self.move(
             round(self.brain.x) - sprites.PAD_X * self.scale,
@@ -150,18 +190,59 @@ class PetWindow(QWidget):
             self.dragging = False
             self.setCursor(Qt.CursorShape.OpenHandCursor)
 
-    def contextMenuEvent(self, event):
+    def build_menu(self):
+        """The menu shown by a right-click on the pet and by the tray icon."""
         menu = QMenu(self)
+        self.status_line = menu.addAction("")
+        self.status_line.setEnabled(False)
+        self.status_line.setVisible(self.watcher is not None)
+
+        self.hat_action = menu.addAction("New Year hat")
+        self.hat_action.setCheckable(True)
+        self.hat_action.setChecked(self.brain.hat)
+        self.hat_action.toggled.connect(self.set_hat)
+
+        if self.watcher is not None:
+            dance_to = menu.addMenu("Dance to")
+            group = QActionGroup(dance_to)
+            for label, mode in DANCE_TO:
+                action = dance_to.addAction(label)
+                action.setCheckable(True)
+                action.setChecked(mode == self.watcher.mode)
+                action.triggered.connect(lambda checked=False, mode=mode: self.set_dance_to(mode))
+                group.addAction(action)
+
+        self.party_action = menu.addAction("Party mode")
+        self.party_action.setCheckable(True)
+        self.party_action.toggled.connect(self.set_party)
+
+        actions = menu.addMenu("Do")
         for label, name in MENU_ACTIONS:
-            menu.addAction(label, lambda name=name: self.brain.do(name))
-        menu.addSeparator()
-        party = menu.addAction("Party mode")
-        party.setCheckable(True)
-        party.setChecked(self.brain.music)
-        party.toggled.connect(self.brain.set_music)
+            actions.addAction(label, lambda name=name: self.brain.do(name))
         menu.addSeparator()
         menu.addAction("Quit", QApplication.quit)
-        menu.exec(event.globalPos())
+        menu.aboutToShow.connect(self.refresh_menu)
+        return menu
+
+    def refresh_menu(self):
+        if self.watcher is not None:
+            self.status_line.setText(self.watcher.status)
+
+    def set_hat(self, on):
+        self.brain.hat = bool(on)
+        self.settings.setValue("hat", self.brain.hat)
+        if self.tray is not None:
+            self.tray.setIcon(tray_icon(self.brain.hat))
+
+    def set_dance_to(self, mode):
+        self.watcher.mode = mode
+        self.settings.setValue("dance_to", mode)
+
+    def set_party(self, on):
+        self.party = bool(on)
+
+    def contextMenuEvent(self, event):
+        self.menu.exec(event.globalPos())
 
 
 def main():
@@ -178,8 +259,11 @@ def main():
     )
     app = QApplication(sys.argv[:1])
     app.setQuitOnLastWindowClosed(True)
-    window = PetWindow(max(1, args.scale), mask=not args.no_mask)
-    window.brain.set_music(args.party)
+    watcher = MusicWatcher()
+    window = PetWindow(max(1, args.scale), mask=not args.no_mask, watcher=watcher)
+    window.party_action.setChecked(args.party)
+    watcher.start()
+    app.aboutToQuit.connect(watcher.stop)
     window.show()
     if args.quit_after > 0:
         QTimer.singleShot(int(args.quit_after * 1000), app.quit)
