@@ -348,7 +348,7 @@ impl Brain {
         }
         if self.passed(acts::EAT_TIME, dt) {
             self.remove_prop(index);
-            self.say(Bubble::Yum, 1.4);
+            self.say(Bubble::Yum, 1.1);
             self.care(0.2);
         }
     }
@@ -374,7 +374,6 @@ impl Brain {
         if let Some(index) = self.find(PropKind::Gift) {
             self.remove_prop(index);
         }
-        self.say(Bubble::Heart, 1.5);
         match self.rng.below(7) {
             0 => self.begin(Act::Love),
             1 => self.begin(Act::Jacks),
@@ -387,6 +386,7 @@ impl Brain {
             5 => self.begin(Act::Juggle),
             _ => self.begin(Act::Skip),
         }
+        self.say(Bubble::Heart, 1.5);
     }
 
     pub(super) fn plant_flower(&mut self) {

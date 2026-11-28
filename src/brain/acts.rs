@@ -128,7 +128,7 @@ impl Act {
             Act::Skip => (1.35, 1.35),
             Act::Jacks => (2.4, 2.4),
             Act::Greet => (1.6, 2.2),
-            Act::Eat => (EAT_TIME + 0.7, EAT_TIME + 0.7),
+            Act::Eat => (EAT_TIME + 1.2, EAT_TIME + 1.2),
             Act::Open => (2.4, 2.4),
             Act::Kick => (0.3, 0.3),
             Act::Await => (0.4, 0.4),
@@ -671,7 +671,15 @@ impl Brain {
                 self.y -= 55.0 * self.k * dt;
                 if self.y <= self.climb_to {
                     self.y = self.climb_to;
-                    self.start(Act::Hang);
+                    // Level with a ledge he was making for: step onto it.
+                    let ledge = self.climb_onto.take().and_then(|ledge| self.ledge_under(ledge.y));
+                    if ledge.is_some() {
+                        self.support = ledge;
+                        self.land_left = LAND_TIME;
+                        self.idle(0.4, 1.5);
+                    } else {
+                        self.start(Act::Hang);
+                    }
                 }
             }
             Act::Hang => self.pin_to_wall(),
@@ -764,6 +772,25 @@ impl Brain {
                 self.wall = side;
                 let top = self.bounds.top + self.height * 0.5;
                 self.climb_to = (self.floor_y() - self.rng.range(2.5, 5.5) * self.height).max(top);
+                // A ledge that reaches this wall is a place to climb to.
+                self.climb_onto = None;
+                let mut found = 0;
+                for index in 0..self.ledge_count {
+                    let ledge = self.ledges[index];
+                    let (low, high) = self.lane_of(&ledge);
+                    let high_enough = ledge.y < self.bounds.floor - 2.0 * self.height;
+                    if self.x >= low && self.x <= high && high_enough {
+                        found += 1;
+                        if self.rng.below(found) == 0 {
+                            self.climb_onto = Some(ledge);
+                        }
+                    }
+                }
+                if let Some(ledge) = self.climb_onto.filter(|_| self.rng.chance(0.7)) {
+                    self.climb_to = ledge.y - self.height;
+                } else {
+                    self.climb_onto = None;
+                }
                 self.begin(Act::Climb);
             }
         }

@@ -223,6 +223,8 @@ pub struct Brain {
     /// The side of the screen he clings to: -1 left, 1 right, 0 none.
     wall: i8,
     climb_to: f32,
+    /// A ledge by the wall he is climbing to step onto.
+    climb_onto: Option<Ledge>,
 
     props: [Prop; MAX_PROPS],
     sims: [PropSim; MAX_PROPS],
@@ -343,6 +345,7 @@ impl Brain {
             support: None,
             wall: 0,
             climb_to: 0.0,
+            climb_onto: None,
             props: [no_prop; MAX_PROPS],
             sims: [PropSim::default(); MAX_PROPS],
             prop_count: 0,
@@ -881,6 +884,8 @@ impl Brain {
         if !act.on_wall() {
             self.wall = 0;
         }
+        // What he was saying belonged to what he was doing.
+        self.bubble_left = 0.0;
         self.on_start(act);
     }
 

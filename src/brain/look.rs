@@ -228,8 +228,8 @@ impl Brain {
                     Look::of(Pose::Surprised).eye(dir).shift(0, hop)
                 }
             }
-            Act::Roll => rolled(Pose::Squash, step(0.12), dir, 0),
-            Act::Cartwheel => rolled(Pose::Cheer, step(0.16), dir, -1),
+            Act::Roll => rolled(Pose::Squash, step(0.12), dir, 0, 2),
+            Act::Cartwheel => rolled(Pose::Cheer, step(0.16), dir, -1, 1),
             Act::Pushups => {
                 if self.state_left < 0.5 {
                     Look::front(Pose::Lie)
@@ -538,15 +538,15 @@ fn turned(step: i32, dy: i8) -> Look {
     Look::of(pose).shift(0, dy).eye(eye)
 }
 
-/// One quarter of a roll head over heels towards `dir`; on his side he is
-/// `lift` rows off the floor.
-fn rolled(pose: Pose, step: i32, dir: i8, lift: i8) -> Look {
+/// One quarter of a roll head over heels towards `dir`. On his side he is
+/// `lift` rows off the floor; upside down the empty rows that were above his
+/// head are below him, so he is drawn `drop` rows lower.
+fn rolled(pose: Pose, step: i32, dir: i8, lift: i8, drop: i8) -> Look {
     let look = Look::front(pose);
     match step.rem_euclid(4) {
         0 => look,
         1 => look.tilt(dir).shift(0, lift),
-        // Upside down the legs point up, so he drops by their length.
-        2 => look.flip().shift(0, 2),
+        2 => look.flip().shift(0, drop),
         _ => look.tilt(-dir).shift(0, lift),
     }
 }

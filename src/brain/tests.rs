@@ -998,6 +998,18 @@ fn the_hour_is_told_on_the_hour() {
     assert!(!acting(&brain, Act::Chime), "once an hour");
     senses.minute = 1;
     run_with(&mut brain, 1.0, &senses);
+    // An hour that strikes while he dances is not told late.
+    senses.minute = 0;
+    brain.set_music(true);
+    run_with(&mut brain, 1.0, &senses);
+    senses.minute = 20;
+    run_with(&mut brain, 1.0, &senses);
+    brain.set_music(false);
+    stand_at(&mut brain, 400.0);
+    run_with(&mut brain, 3.0, &senses);
+    assert_eq!(brain.view().bubble, Bubble::None);
+    senses.minute = 59;
+    run_with(&mut brain, 1.0, &senses);
     senses.hour = 16;
     senses.minute = 0;
     stand_at(&mut brain, 400.0);
@@ -1045,6 +1057,7 @@ fn he_sleeps_deeply_while_the_user_is_away_and_greets_them_back() {
             order.push(brain.act);
         }
         hi |= brain.view().bubble == Bubble::Hi;
+        assert_ne!(brain.view().bubble, Bubble::Zzz, "awake, he stops saying zzz");
     });
     assert_eq!(order[..3], [Some(Act::Wake), Some(Act::Stretch), Some(Act::Greet)]);
     assert!(hi);
@@ -1845,6 +1858,24 @@ fn he_climbs_a_side_of_the_screen_hangs_there_and_comes_down() {
     }
     assert_eq!(ways_down, HashSet::from([(State::Act, Some(Act::Slide)), (State::Fall, None)]));
 
+    // A ledge that reaches the wall is somewhere to climb to.
+    let by_the_wall = Ledge { left: 0.0, right: 300.0, y: 250.0 };
+    let mut stepped_on = 0;
+    for seed in 0..10 {
+        let mut brain = make_brain(seed);
+        stand_at(&mut brain, 150.0);
+        brain.set_ledges(&[by_the_wall, SHELF]);
+        assert!(brain.do_action("climb"));
+        let done = |brain: &Brain| brain.wall == 0 && !matches!(brain.state, State::Walk | State::Fall);
+        assert!(run_until(&mut brain, 30.0, &day(), done));
+        if brain.support == Some(by_the_wall) {
+            stepped_on += 1;
+            assert_eq!(brain.y, by_the_wall.y - brain.height);
+            assert_eq!(brain.view().tilt, 0);
+        }
+    }
+    assert!((3..10).contains(&stepped_on), "{stepped_on}");
+
     // The right side works the same; a click knocks him off; with no room he stays down.
     let mut brain = fresh();
     stand_at(&mut brain, 650.0);
@@ -2118,5 +2149,26 @@ fn tally() {
     }
     for (name, count) in &counts {
         println!("{name:14} {:6.1} an hour, {:5.1}% of the time", *count as f32 / seeds as f32, time[name] / (36.0 * seeds as f32));
+    }
+}
+
+/// Not a check: `ACT=sneeze cargo test film -- --ignored --nocapture` prints
+/// every different picture of an action, to look at while drawing.
+#[test]
+#[ignore]
+fn film() {
+    let name = std::env::var("ACT").unwrap_or_else(|_| "sneeze".to_string());
+    let seconds: f32 = std::env::var("SECONDS").ok().and_then(|s| s.parse().ok()).unwrap_or(4.0);
+    let mut brain = fresh();
+    brain.set_hat(std::env::var("HAT").is_ok());
+    brain.do_action(&name);
+    let mut last = String::new();
+    for step in 0..ticks(seconds, FRAME) {
+        brain.tick(FRAME, &day());
+        let text = sprites::view_text(brain.view());
+        if text != last {
+            println!("{:.2} {:?}\n{text}", step as f32 * FRAME, doing(&brain).1);
+            last = text;
+        }
     }
 }

@@ -78,10 +78,10 @@ impl Brain {
             self.begin(Act::Tired);
         } else if self.chime_due {
             self.chime_due = false;
-            self.say(Bubble::Hour(senses.hour), 3.0);
             if self.state == State::Idle {
                 self.begin(Act::Chime);
             }
+            self.say(Bubble::Hour(senses.hour), 3.0);
         } else if !self.react_to_cursor() {
             let near = self.butterfly_offset().is_some_and(|(gap, _)| gap.abs() < 6.0 * self.width);
             if near && self.state == State::Idle && self.cool_watch <= 0.0 {
@@ -122,6 +122,7 @@ impl Brain {
         if now.minute != 0 {
             self.minute_seen = true;
             self.chimed = u8::MAX;
+            self.chime_due = false;
         } else if self.minute_seen && self.chimed != now.hour {
             self.chimed = now.hour;
             self.chime_due = true;
@@ -237,7 +238,6 @@ impl Brain {
             let heading = (self.cursor_vx * dx + self.cursor_vy * dy) / (speed * distance);
             if heading > 0.85 {
                 self.cool_rush = 6.0;
-                self.say(Bubble::Bang, 0.7);
                 let away: i8 = if dx >= 0.0 { 1 } else { -1 };
                 let (low, high) = self.lane();
                 let room = if away > 0 { high - self.x } else { self.x - low };
@@ -248,6 +248,7 @@ impl Brain {
                 } else {
                     self.begin(Act::Duck);
                 }
+                self.say(Bubble::Bang, 0.7);
                 return true;
             }
         }
@@ -270,8 +271,8 @@ impl Brain {
                 // Out of reach after all.
                 self.reach_tries = 0;
                 self.cool_reach = 25.0;
-                self.say(Bubble::Ask, 1.5);
                 self.begin(Act::Look);
+                self.say(Bubble::Ask, 1.5);
             } else {
                 self.cool_reach = self.rng.range(2.5, 4.5);
                 // Only as high as his legs can take him.
