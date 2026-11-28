@@ -668,13 +668,13 @@ impl Brain {
             }
             Act::Climb => {
                 self.pin_to_wall();
-                self.y -= 55.0 * self.k * dt;
-                if self.y <= self.climb_to {
-                    self.y = self.climb_to;
+                self.y = (self.y - 55.0 * self.k * dt).max(self.bounds.top);
+                if self.y <= self.climb_to.max(self.bounds.top) {
                     // Level with a ledge he was making for: step onto it.
                     let ledge = self.climb_onto.take().and_then(|ledge| self.ledge_under(ledge.y));
                     if ledge.is_some() {
                         self.support = ledge;
+                        self.y = self.ground_y();
                         self.land_left = LAND_TIME;
                         self.idle(0.4, 1.5);
                     } else {

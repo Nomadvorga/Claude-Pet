@@ -96,7 +96,8 @@ fn assert_inside(brain: &Brain) {
     let (x, y) = brain.position();
     assert!(x.is_finite() && y.is_finite());
     assert!(x >= brain.bounds.left && x <= brain.right_edge(), "x {x}");
-    assert!(brain.y >= brain.bounds.top && brain.y <= brain.floor_y(), "y {}", brain.y);
+    let (y, floor) = (brain.y, brain.floor_y());
+    assert!(y >= brain.bounds.top && y <= floor, "y {y}, floor {floor}, {:?}", doing(brain));
     assert!(brain.props().len() <= MAX_PROPS);
     let size = PROP_SIZE as f32 * brain.unit;
     for prop in brain.props() {
@@ -2000,7 +2001,9 @@ fn random_ledges(rng: &mut Rng, ledges: &mut [Ledge; 3]) -> usize {
 fn random_walk_stays_on_screen_never_sticks_and_never_panics() {
     let names: Vec<&str> = COMMANDS.iter().map(|&(name, _)| name).collect();
     let mut seen = HashSet::new();
-    for seed in 0..10u64 {
+    // `WALK_SEEDS=500 cargo test random_walk` goes looking for rare trouble.
+    let seeds = std::env::var("WALK_SEEDS").ok().and_then(|text| text.parse().ok()).unwrap_or(10u64);
+    for seed in 0..seeds {
         for dt in [FRAME, SLOW] {
             let mut rng = Rng::new(1000 + seed);
             let mut brain = Brain::new(BOUNDS, if seed % 3 == 2 { 4.0 } else { 6.0 }, seed);
