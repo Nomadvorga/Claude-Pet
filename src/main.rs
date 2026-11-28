@@ -3,7 +3,15 @@
 
 #[cfg(windows)]
 fn main() {
-    // STUB: the shell goes here.
+    use clawdpet::shell::parse_args;
+    use clawdpet::win::{system, window};
+
+    let options = parse_args(std::env::args_os().skip(1).map(|arg| arg.to_string_lossy().into_owned()));
+    // One pet per user: a second start does nothing.
+    if system::already_running() {
+        return;
+    }
+    window::run(options);
 }
 
 #[cfg(not(windows))]
