@@ -2,6 +2,9 @@ name: build
 
 on: [push, pull_request]
 
+permissions:
+  contents: write
+
 jobs:
   windows:
     runs-on: windows-latest
@@ -13,8 +16,15 @@ jobs:
       - uses: actions/checkout@v4
       - run: cargo test
       - run: cargo build --release
-      - uses: actions/upload-artifact@v4
-        with:
-          name: clawdpet-windows
-          path: target/release/clawdpet.exe
-          if-no-files-found: error
+      # The .exe goes to a release, not a build artifact: artifacts count
+      # against a storage quota that this account has used up.
+      - name: Publish clawdpet.exe
+        if: github.event_name == 'push'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view latest-build >/dev/null 2>&1 ||
+            gh release create latest-build --prerelease --title "Latest build" --notes "" --target "$GITHUB_SHA"
+          gh release upload latest-build target/release/clawdpet.exe --clobber
+          gh release edit latest-build --notes "Built automatically from branch $GITHUB_REF_NAME, commit $GITHUB_SHA."
