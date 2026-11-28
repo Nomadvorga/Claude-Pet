@@ -43,10 +43,11 @@ const PET_CLASS: PCWSTR = w!("clawdpet");
 const PROP_CLASS: PCWSTR = w!("clawdpet-prop");
 
 const TIMER: usize = 1;
-// Windows fires timers on its own 15.6 ms clock: asking for 15 gives 64 ticks
-// a second, asking for 16 would give 32.
+// Windows fires timers on its own 15.6 ms clock and rounds a period up to
+// whole steps of it: 15 gives 64 ticks a second where 16 would give 32, and
+// 90 gives about 10 while staying under the 0.1 s the brain is fed at most.
 const LIVELY_MS: u32 = 15;
-const CALM_MS: u32 = 100;
+const CALM_MS: u32 = 90;
 const HIDDEN_MS: u32 = 500;
 /// Seconds between looks at the windows and the screen around the pet.
 const LOOK_EVERY: f64 = 0.5;
