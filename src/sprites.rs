@@ -93,7 +93,7 @@ impl Default for Canvas {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum Pose {
     #[default]
     Stand,
@@ -380,7 +380,7 @@ fn body_sides(pose: Pose) -> (usize, usize) {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum Mouth {
     #[default]
     None,
@@ -492,7 +492,7 @@ pub fn frame_for(pose: Pose, facing: i8, mouth: Mouth) -> Frame {
     grid
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum Glyph {
     #[default]
     None,
@@ -546,7 +546,7 @@ pub struct Speck {
 }
 
 /// Something the pet holds or wears for one action, drawn over him.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum Item {
     #[default]
     None,
@@ -583,7 +583,7 @@ fn item_art(item: Item, frame: u8) -> (i32, i32, &'static [&'static str]) {
 }
 
 /// A short text or sign in a bubble above the pet's head.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum Bubble {
     #[default]
     None,
@@ -816,7 +816,7 @@ fn draw_bubble(canvas: &mut Canvas, bubble: Bubble, head_row: i32) {
 pub const PROP_SIZE: usize = 8;
 pub const MAX_PROPS: usize = 4;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum PropKind {
     Ball,
     Cookie,
