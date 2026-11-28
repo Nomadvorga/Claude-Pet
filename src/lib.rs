@@ -6,6 +6,7 @@
 
 pub mod beat;
 pub mod brain;
+pub mod font;
 pub mod judge;
 pub mod music;
 pub mod sprites;
