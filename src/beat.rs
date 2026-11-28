@@ -316,6 +316,19 @@ pub enum SampleKind {
 }
 
 impl SampleKind {
+    /// The kind for whole or fractional numbers of so many bits, if it is one this program reads.
+    pub fn of(float: bool, bits: u16) -> Option<SampleKind> {
+        match (float, bits) {
+            (true, 32) => Some(SampleKind::Float32),
+            (true, 64) => Some(SampleKind::Float64),
+            (false, 8) => Some(SampleKind::Uint8),
+            (false, 16) => Some(SampleKind::Int16),
+            (false, 24) => Some(SampleKind::Int24),
+            (false, 32) => Some(SampleKind::Int32),
+            _ => None,
+        }
+    }
+
     pub fn bytes(self) -> usize {
         match self {
             SampleKind::Uint8 => 1,
@@ -604,6 +617,14 @@ mod tests {
         assert_eq!(mono[1], 0.0);
         to_mono(&[], SampleKind::Float32, 0, &mut mono);
         assert!(mono.is_empty());
+
+        for (float, bits) in [(true, 32), (true, 64), (false, 8), (false, 16), (false, 24), (false, 32)] {
+            assert_eq!(SampleKind::of(float, bits).map(SampleKind::bytes), Some(bits as usize / 8));
+        }
+        assert_eq!(SampleKind::of(true, 32), Some(SampleKind::Float32));
+        assert_eq!(SampleKind::of(false, 32), Some(SampleKind::Int32));
+        assert_eq!(SampleKind::of(true, 16), None);
+        assert_eq!(SampleKind::of(false, 20), None);
     }
 
     /// Reads a 16-bit mono WAV file.
