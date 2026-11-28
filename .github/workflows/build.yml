@@ -1,0 +1,20 @@
+name: build
+
+on: [push, pull_request]
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      # Build the C runtime into the .exe, so it runs on a PC that has no
+      # Visual C++ runtime installed.
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test
+      - run: cargo build --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clawdpet-windows
+          path: target/release/clawdpet.exe
+          if-no-files-found: error

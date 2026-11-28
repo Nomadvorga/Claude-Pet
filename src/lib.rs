@@ -8,6 +8,7 @@ pub mod beat;
 pub mod brain;
 pub mod judge;
 pub mod music;
+pub mod shell;
 pub mod sprites;
 
 #[cfg(windows)]
