@@ -152,7 +152,7 @@ fn every_action_can_be_started_and_ends() {
         assert!(brain.do_action(name), "{name}");
         let props = brain.props().len();
         let started = doing(&brain);
-        if matches!(name, "butterfly") {
+        if matches!(name, "butterfly" | "bird") {
             assert_eq!(props, 1);
             assert!(run_until(&mut brain, 60.0, &senses, |brain| brain.props().is_empty()), "{name}");
             continue;
@@ -964,6 +964,94 @@ fn a_butterfly_wanders_by_and_he_watches_and_jumps_at_it() {
     }
     assert!(watched && jumped);
     assert!(looked.len() >= 2, "his eyes follow it");
+}
+
+#[test]
+fn a_bird_visits_lands_on_him_or_by_him_and_leaves() {
+    let (mut perched, mut greeted, mut waved_off) = (false, false, false);
+    for seed in 0..12 {
+        let mut brain = make_brain(seed);
+        stand_at(&mut brain, 400.0);
+        assert!(brain.do_action("bird"));
+        let mut frames = HashSet::new();
+        let mut was_perched = false;
+        let gone = (0..ticks(60.0, FRAME)).any(|_| {
+            brain.tick(FRAME, &day());
+            assert_inside(&brain);
+            frames.extend(brain.props().iter().map(|prop| prop.frame % sprites::BIRD_POSES));
+            greeted |= acting(&brain, Act::Greet);
+            if acting(&brain, Act::Perch) {
+                // It sits right on top of his head, in the middle.
+                let bird = brain.props().iter().find(|prop| prop.kind == PropKind::Bird).unwrap();
+                let size = PROP_SIZE as f32 * brain.unit;
+                let head = brain.y + (sprites::head_top(brain.view().pose) as f32 + f32::from(brain.view().dy)) * brain.unit;
+                // (He ducks a row under a peck a tick before it follows.)
+                assert!((bird.y + size - head).abs() < brain.unit + 0.01, "{} {head}", bird.y + size);
+                assert!((bird.x + size / 2.0 - brain.centre().0).abs() < 0.01);
+                was_perched = true;
+            } else if was_perched && acting(&brain, Act::Wave) {
+                waved_off = true;
+            }
+            !has_prop(&brain, PropKind::Bird)
+        });
+        assert!(gone, "it flies away in the end");
+        assert!(frames.len() >= 3, "it flaps and stands");
+        perched |= was_perched;
+    }
+    assert!(perched && greeted && waved_off);
+}
+
+#[test]
+fn a_bird_rides_along_but_not_through_the_air() {
+    let mut brain = make_brain(3);
+    stand_at(&mut brain, 400.0);
+    assert!(brain.do_action("bird"));
+    let index = brain.find(PropKind::Bird).unwrap();
+    brain.sims[index].rest = true;
+    brain.sims[index].life = 24.0;
+    assert!(run_until(&mut brain, 10.0, &day(), |brain| brain.bird_on_head()));
+    // Walking, it stays on.
+    assert!(brain.do_action("walk"));
+    let from = brain.x;
+    run(&mut brain, 1.5);
+    assert!(brain.bird_on_head() && (brain.x - from).abs() > 50.0);
+    let bird = brain.props()[brain.find(PropKind::Bird).unwrap()];
+    assert!((bird.x + PROP_SIZE as f32 * brain.unit / 2.0 - brain.centre().0).abs() < 0.01);
+    // Picked up, it is off.
+    brain.grab();
+    brain.tick(FRAME, &day());
+    assert!(!brain.bird_on_head());
+    brain.release();
+    assert!(run_until(&mut brain, 12.0, &day(), |brain| !has_prop(brain, PropKind::Bird)));
+}
+
+#[test]
+fn a_still_mouse_nearby_gets_stalked_and_pounced_on() {
+    let mouse = mouse_at(700.0, 580.0);
+    let mut brain = fresh();
+    run_with(&mut brain, 2.0, &mouse);
+    assert_eq!(brain.state, State::Idle);
+    assert!(run_until(&mut brain, 2.0, &mouse, |brain| brain.goal == Goal::Pounce));
+    assert_eq!((brain.gait, brain.facing), (Gait::Sneak, 1));
+    assert!(run_until(&mut brain, 12.0, &mouse, |brain| acting(brain, Act::Wiggle)));
+    assert!(brain.centre().0 < 700.0 - brain.width);
+    assert!(run_until(&mut brain, 2.0, &mouse, |brain| brain.state == State::Fall));
+    assert_eq!(brain.air, Air::Pounce);
+    assert!(run_until(&mut brain, 2.0, &mouse, |brain| acting(brain, Act::Cheer)));
+    assert!((brain.centre().0 - 700.0).abs() < 0.3 * brain.width, "lands on it");
+    assert_eq!(brain.view().bubble, Bubble::Yay);
+    // Not again for a good while.
+    stand_at(&mut brain, 400.0);
+    run_with(&mut brain, 6.0, &mouse);
+    assert_ne!(brain.goal, Goal::Pounce);
+
+    // A mouse that stirs on the way spoils it.
+    let mut brain = fresh();
+    assert!(run_until(&mut brain, 4.0, &mouse, |brain| brain.goal == Goal::Pounce));
+    run_with(&mut brain, 0.5, &mouse);
+    brain.tick(FRAME, &mouse_at(705.0, 580.0));
+    assert!(acting(&brain, Act::Look));
+    assert_eq!(brain.view().bubble, Bubble::Ask);
 }
 
 #[test]

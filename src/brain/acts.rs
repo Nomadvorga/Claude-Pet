@@ -94,6 +94,10 @@ pub(super) enum Act {
     Photo,
     Fish,
     Skate,
+    /// Keeping still with a bird on his head.
+    Perch,
+    /// Shaking his tail before a pounce.
+    Wiggle,
 }
 
 const FOREVER: (f32, f32) = (f32::INFINITY, f32::INFINITY);
@@ -117,7 +121,8 @@ impl Act {
             Act::Cheer => (1.0, 1.0),
             Act::Tap => (1.5, 2.5),
             Act::Hum => (4.0, 8.0),
-            Act::Dance | Act::Nap | Act::Climb | Act::Slide => FOREVER,
+            Act::Dance | Act::Nap | Act::Climb | Act::Slide | Act::Perch => FOREVER,
+            Act::Wiggle => (0.7, 0.7),
             Act::Sneeze => (1.3, 1.3),
             Act::Yawn => (1.6, 1.6),
             Act::Hiccup => (2.6, 3.6),
@@ -190,6 +195,7 @@ impl Act {
                 | Act::Coffee
                 | Act::Meditate
                 | Act::Fish
+                | Act::Perch
         )
     }
 
@@ -210,6 +216,7 @@ impl Act {
                 | Act::Coffee
                 | Act::Meditate
                 | Act::Fish
+                | Act::Perch
         )
     }
 }
@@ -253,6 +260,7 @@ pub(super) enum Cmd {
     Cookie,
     Gift,
     Butterfly,
+    Bird,
     /// Jump up onto a ledge nearby.
     Ledge,
     HopDown,
@@ -332,6 +340,7 @@ pub(super) const COMMANDS: &[(&str, Cmd)] = &[
     ("cookie", Cmd::Cookie),
     ("gift", Cmd::Gift),
     ("butterfly", Cmd::Butterfly),
+    ("bird", Cmd::Bird),
     ("ledge", Cmd::Ledge),
     ("hopdown", Cmd::HopDown),
     ("climb", Cmd::Climb),
@@ -344,6 +353,7 @@ impl Brain {
             ("Throw a ball", "ball"),
             ("Give a cookie", "cookie"),
             ("Give a gift", "gift"),
+            ("Call a bird", "bird"),
             ("Dance", "hum"),
             ("Jump", "jump"),
             ("Flip", "flip"),
@@ -394,6 +404,7 @@ impl Brain {
             Cmd::Cookie => return self.drop_cookie(),
             Cmd::Gift => return self.drop_gift(),
             Cmd::Butterfly => return self.release_butterfly(),
+            Cmd::Bird => return self.call_bird(),
             _ => {}
         }
         if matches!(self.state, State::Held | State::Fall) || self.wall != 0 {
@@ -437,7 +448,7 @@ impl Brain {
                 self.hop_down(side);
             }
             Cmd::Climb => return self.seek_wall(),
-            Cmd::Ball | Cmd::Cookie | Cmd::Gift | Cmd::Butterfly => {}
+            Cmd::Ball | Cmd::Cookie | Cmd::Gift | Cmd::Butterfly | Cmd::Bird => {}
         }
         true
     }
@@ -533,13 +544,18 @@ impl Brain {
         add(act(Act::Bubbles), 2.5);
         add(act(Act::Meditate), if self.night { 4.0 } else { 2.0 });
         add(act(Act::Photo), if self.cursor.is_some() { 2.0 } else { 0.5 });
-        add(act(Act::Fish), if on_ledge { 6.0 } else { 2.5 });
+        add(act(Act::Fish), if on_ledge { 4.0 } else { 2.5 });
         add(act(Act::Skate), if on_ledge { 0.0 } else { 2.5 * bouncy });
         if self.night {
             add(act(Act::Doze), 8.0);
             add(act(Act::Stargaze), 6.0);
-        } else if self.find(PropKind::Butterfly).is_none() {
-            add(Cmd::Butterfly, 1.5);
+        } else {
+            if self.find(PropKind::Butterfly).is_none() {
+                add(Cmd::Butterfly, 1.5);
+            }
+            if self.find(PropKind::Bird).is_none() {
+                add(Cmd::Bird, 3.0);
+            }
         }
         if self.hat {
             add(act(Act::Shiver), 4.0);
@@ -794,6 +810,7 @@ impl Brain {
                     self.say(Bubble::Yay, 1.2);
                 }
             }
+            Act::Perch if !self.bird_on_head() => self.state_left = 0.0,
             Act::Skate => {
                 self.x += dir * 190.0 * self.k * dt;
                 let (low, high) = self.lane();
@@ -874,6 +891,9 @@ impl Brain {
             Act::Rope if self.act_n == 1 => self.begin(Act::Trip),
             Act::Fish if self.act_n == 1 => self.begin(Act::Sigh),
             Act::Skate => self.begin(Act::Skid),
+            // The bird is off again: a wave after it.
+            Act::Perch => self.begin(Act::Wave),
+            Act::Wiggle => self.pounce(),
             Act::Meditate => {
                 self.land_left = LAND_TIME;
                 self.idle(0.5, 2.5);
@@ -900,6 +920,11 @@ impl Brain {
             Goal::Cookie => self.reach_prop(PropKind::Cookie, Act::Eat),
             Goal::Gift => self.reach_prop(PropKind::Gift, Act::Open),
             Goal::Ball => self.idle(0.1, 0.3),
+            Goal::Pounce => {
+                let side = self.facing;
+                self.begin(Act::Wiggle);
+                self.facing = side;
+            }
             Goal::Ledge(ledge) => {
                 let rise = self.y + self.height - ledge.y;
                 let (low, high) = self.lane_of(&ledge);

@@ -505,6 +505,16 @@ impl Brain {
                     Look::of(pose).eye(1).item(Item::Rod, 0)
                 }
             }
+            Act::Perch => {
+                if self.pecked() {
+                    Look::front(Pose::Blink).shift(0, 1)
+                } else if t % 4.0 < 3.0 {
+                    Look::front(Pose::LookUp)
+                } else {
+                    Look::front(Pose::Happy)
+                }
+            }
+            Act::Wiggle => Look::of(Pose::Crouch).eye(dir).shift((step(0.08) % 2 * 2 - 1) as i8, 0),
             Act::Skate => {
                 let ollie = (t - acts::OLLIE_AT) / acts::OLLIE_TIME;
                 let hop = if ollie > 0.0 && ollie < 1.0 {

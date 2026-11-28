@@ -2,7 +2,7 @@
 //! the pet's own mood.
 
 use super::acts::{Act, Cmd, HIGH_MOOD};
-use super::{Air, Brain, Gait, Goal, State, GRAVITY};
+use super::{Air, Brain, Gait, Goal, State, GRAVITY, JUMP_SPEED};
 use crate::sprites::Bubble;
 use std::f32::consts::PI;
 
@@ -15,6 +15,8 @@ const HOT_LOAD: f32 = 0.85;
 const HOT_AFTER: f32 = 6.0;
 /// The mouse must come at him at least this fast (pixels a second) to scare him.
 const RUSH_SPEED: f32 = 1800.0;
+/// How far from the mouse he leaps at it, in his own widths.
+const POUNCE_REACH: f32 = 1.8;
 
 impl Brain {
     pub(super) fn notice(&mut self, dt: f32) {
@@ -26,6 +28,7 @@ impl Brain {
             &mut self.cool_sweat,
             &mut self.cool_watch,
             &mut self.cool_party,
+            &mut self.cool_pounce,
         ] {
             *timer = (*timer - dt).max(0.0);
         }
@@ -285,6 +288,15 @@ impl Brain {
             return true;
         }
 
+        // Lying still down at his level, a little way off: stalk it.
+        let level = self.strolls_low(y) && y < self.y + 1.5 * self.height;
+        let off = dx.abs() > 2.2 * self.width && dx.abs() < 7.0 * self.width;
+        let idle = self.state == State::Idle;
+        if idle && self.cool_pounce <= 0.0 && self.still_time > 2.5 && level && off && self.stalk(x) {
+            self.cool_pounce = self.rng.range(40.0, 70.0);
+            return true;
+        }
+
         // Strolling along the bottom: walk beside it.
         let plain_walk = self.state == State::Walk && self.gait == Gait::Walk;
         let free = self.state == State::Idle || plain_walk;
@@ -309,6 +321,56 @@ impl Brain {
             }
         }
         false
+    }
+
+    /// Creep up to a spot a leap short of the mouse; false if he can't get there.
+    fn stalk(&mut self, cursor_x: f32) -> bool {
+        let side: i8 = if cursor_x >= self.x + self.width / 2.0 { 1 } else { -1 };
+        let target = cursor_x - self.width / 2.0 - f32::from(side) * POUNCE_REACH * self.width;
+        let (low, high) = self.lane();
+        if target < low || target > high {
+            return false;
+        }
+        self.queue = [None; 3];
+        self.state = State::Walk;
+        self.act = None;
+        self.gait = Gait::Sneak;
+        self.goal = Goal::Pounce;
+        self.target_x = Some(target);
+        self.facing = side;
+        self.state_left = 14.0;
+        true
+    }
+
+    /// On the way to a pounce: if the mouse stirs, the game is up.
+    pub(super) fn keep_stalking(&mut self) {
+        if self.cursor.is_none() || self.still_time < 0.3 {
+            self.begin(Act::Look);
+            self.say(Bubble::Ask, 1.2);
+        }
+    }
+
+    /// The leap itself, a flat one that comes down on the mouse.
+    pub(super) fn pounce(&mut self) {
+        let up = 0.7 * JUMP_SPEED;
+        let air_time = 2.0 * up / GRAVITY;
+        self.pending = Air::Pounce;
+        self.pending_vx = f32::from(self.facing) * POUNCE_REACH * self.width / self.k / air_time;
+        self.pending_vy = -up;
+        self.launch();
+    }
+
+    /// Down from a pounce: did he get it?
+    pub(super) fn pounced(&mut self) {
+        let caught = self.cursor.is_some_and(|(x, _)| (x - self.centre().0).abs() < self.width);
+        if caught && self.still_time > 0.3 {
+            self.care(0.05);
+            self.begin(Act::Cheer);
+            self.say(Bubble::Yay, 1.2);
+        } else {
+            self.begin(Act::Look);
+            self.say(Bubble::Ask, 1.2);
+        }
     }
 
     /// Walking beside the mouse: turn to it, stop when level with it, give

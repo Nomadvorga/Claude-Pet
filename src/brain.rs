@@ -5,6 +5,7 @@
 
 mod acts;
 mod dance;
+mod friend;
 mod look;
 mod notice;
 mod rng;
@@ -113,6 +114,8 @@ enum Air {
     Ledge,
     /// Off the ledge he stands on.
     Hop,
+    /// Onto a mouse that lies still.
+    Pounce,
 }
 
 /// What he is walking towards.
@@ -124,6 +127,8 @@ enum Goal {
     Cookie,
     Gift,
     Ball,
+    /// A spot short of a mouse that lies still, to pounce on it from.
+    Pounce,
     Ledge(Ledge),
     /// A side of the screen to climb: -1 left, 1 right.
     Wall(i8),
@@ -265,6 +270,7 @@ pub struct Brain {
     cool_sweat: f32,
     cool_watch: f32,
     cool_party: f32,
+    cool_pounce: f32,
 
     view: View,
 }
@@ -381,6 +387,7 @@ impl Brain {
             cool_sweat: 0.0,
             cool_watch: 0.0,
             cool_party: 0.0,
+            cool_pounce: 0.0,
             view: View::default(),
         };
         brain.refresh();
@@ -793,6 +800,8 @@ impl Brain {
         if self.dizzy_pending {
             self.dizzy_pending = false;
             self.begin(Act::Dizzy);
+        } else if self.air == Air::Pounce {
+            self.pounced();
         } else {
             self.idle(0.4, 1.5);
         }
@@ -944,6 +953,7 @@ impl Brain {
         let (vx, vy) = match air {
             Air::Flip => (run_up, -JUMP_SPEED * 1.15),
             Air::Reach | Air::Ledge => (0.0, self.pending_vy),
+            Air::Pounce => (self.pending_vx, self.pending_vy),
             Air::Hop => (self.pending_vx, -260.0),
             _ => (run_up, -JUMP_SPEED * self.rng.range(0.75, 1.0)),
         };

@@ -3,7 +3,7 @@
 //! in its own tiny window.
 
 use super::acts::{self, Act};
-use super::{Air, Brain, Gait, Goal, State, GRAVITY, PHYSICS_STEP};
+use super::{friend, Air, Brain, Gait, Goal, State, GRAVITY, PHYSICS_STEP};
 use crate::sprites::{self, Bubble, Glyph, Prop, PropKind, FIREWORK_STAGES, MAX_PROPS, PAD_TOP, PAD_X};
 use crate::sprites::{PROP_SIZE, WIDTH};
 
@@ -24,6 +24,10 @@ pub(super) struct PropSim {
     pub to_y: f32,
     /// Which colour.
     pub variant: u8,
+    /// What a bird is up to.
+    pub phase: u8,
+    /// Seconds left of a small thing it does where it is (a bird's peck).
+    pub busy: f32,
 }
 
 impl Brain {
@@ -46,13 +50,15 @@ impl Brain {
 
     /// Put a prop on the screen. When all places are taken a toy pushes out
     /// something that only passes by; anything else gives up.
-    fn add_prop(&mut self, kind: PropKind, x: f32, y: f32, sim: PropSim) -> Option<usize> {
+    pub(super) fn add_prop(&mut self, kind: PropKind, x: f32, y: f32, sim: PropSim) -> Option<usize> {
         if self.prop_count == MAX_PROPS {
             let passing: &[PropKind] = match kind {
                 PropKind::Ball | PropKind::Cookie | PropKind::Gift => {
-                    &[PropKind::Firework, PropKind::Star, PropKind::Butterfly, PropKind::Flower]
+                    &[PropKind::Firework, PropKind::Star, PropKind::Butterfly, PropKind::Bird, PropKind::Flower]
                 }
-                PropKind::Flower => &[PropKind::Firework, PropKind::Star, PropKind::Butterfly],
+                PropKind::Flower => {
+                    &[PropKind::Firework, PropKind::Star, PropKind::Butterfly, PropKind::Bird]
+                }
                 _ => &[],
             };
             let victim = passing.iter().find_map(|&kind| self.find(kind))?;
@@ -88,6 +94,7 @@ impl Brain {
             PropKind::Ball | PropKind::Cookie | PropKind::Gift => !self.sims[index].rest,
             PropKind::Flower => false,
             PropKind::Butterfly | PropKind::Star | PropKind::Firework => true,
+            PropKind::Bird => matches!(self.sims[index].phase, friend::ARRIVING | friend::LEAVING),
         }
     }
 
@@ -243,6 +250,7 @@ impl Brain {
                 }
             }
             Goal::Ball => self.play_ball(),
+            Goal::Pounce => self.keep_stalking(),
             _ => {}
         }
         if self.state == State::Walk && self.gait == Gait::Follow {
@@ -563,6 +571,7 @@ impl Brain {
                 prop.frame = stage.min(FIREWORK_STAGES - 1) + FIREWORK_STAGES * sim.variant;
                 stage < FIREWORK_STAGES
             }
+            PropKind::Bird => self.tick_bird(&mut prop, &mut sim, dt),
         };
         prop.x = prop.x.max(left).min(right);
         prop.y = prop.y.max(top).min(floor);

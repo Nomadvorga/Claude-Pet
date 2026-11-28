@@ -965,6 +965,8 @@ pub enum PropKind {
     /// A shooting star.
     Star,
     Firework,
+    /// A small bird that visits him.
+    Bird,
 }
 
 /// A prop on the screen: `x`, `y` are the screen pixels of its top-left corner.
@@ -1003,8 +1005,14 @@ pub fn prop_frames(kind: PropKind) -> u8 {
         PropKind::Butterfly => 4,
         PropKind::Star => 2,
         PropKind::Firework => 16,
+        PropKind::Bird => BIRD_POSES * 2 * BIRD_TINTS.len() as u8,
     }
 }
+
+/// A bird's frame is its pose (two wing beats, standing, pecking), plus
+/// `BIRD_POSES` when it faces left, plus twice that for each colour.
+pub const BIRD_POSES: u8 = 4;
+const BIRD_TINTS: [u8; 3] = [BLUE, RED, YELLOW];
 
 /// Stages of a firework; its frame is the stage plus four times the colour.
 pub const FIREWORK_STAGES: u8 = 4;
@@ -1073,6 +1081,16 @@ fn prop_art(kind: PropKind, frame: u8) -> (&'static [&'static str], u8) {
             };
             (art, FIREWORK_TINTS[(frame / FIREWORK_STAGES) as usize % FIREWORK_TINTS.len()])
         }
+        // Drawn facing right; `compose_prop` turns it round.
+        PropKind::Bird => {
+            let art: &[&str] = match frame % BIRD_POSES {
+                0 => &["..X.....", "..XX.XX.", ".XXXXKXE", "XXXXWWX.", "...XW..."],
+                1 => &[".....XX.", ".XXXXKXE", "XXXXWWX.", "..XXW...", "..X....."],
+                2 => &["....XXX.", "....XKXE", ".X.XXXX.", "XXXXWWX.", ".XXXWW..", "...D.D.."],
+                _ => &[".XX.....", "XXXXXX..", ".XXWWXX.", "..XWWKXE", "...D.D.."],
+            };
+            (art, BIRD_TINTS[(frame / (2 * BIRD_POSES)) as usize % BIRD_TINTS.len()])
+        }
     }
 }
 
@@ -1082,6 +1100,11 @@ pub fn compose_prop(prop: &Prop, canvas: &mut PropCanvas) {
     canvas.cells = [[0; PROP_SIZE]; PROP_SIZE];
     let (art, tint) = prop_art(prop.kind, prop.frame % prop_frames(prop.kind));
     stamp(&mut canvas.cells, art, 0, (PROP_SIZE - art.len()) as i32, tint);
+    if prop.kind == PropKind::Bird && prop.frame / BIRD_POSES % 2 == 1 {
+        for row in &mut canvas.cells {
+            row.reverse();
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1300,6 +1323,7 @@ mod tests {
             PropKind::Butterfly,
             PropKind::Star,
             PropKind::Firework,
+            PropKind::Bird,
         ];
         let mut canvas = PropCanvas::new();
         for kind in kinds {
@@ -1360,6 +1384,7 @@ mod tests {
             (PropKind::Butterfly, 4),
             (PropKind::Star, 2),
             (PropKind::Firework, 8),
+            (PropKind::Bird, 8),
         ] {
             for frame in 0..frames {
                 compose_prop(&Prop { kind, frame, x: 0.0, y: 0.0 }, &mut canvas);
