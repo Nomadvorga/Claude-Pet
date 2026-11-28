@@ -1907,9 +1907,9 @@ fn headphones_go_on_with_the_music_and_fit_under_the_hat() {
     brain.set_hat(true);
     assert!(brain.view().headphones && brain.view().hat);
     let both = draw(&brain);
-    let dark = |canvas: &Canvas| canvas.cells.iter().flatten().filter(|&&c| c == sprites::DARK).count();
+    let band = |canvas: &Canvas| canvas.cells.iter().flatten().filter(|&&c| c == sprites::INDIGO).count();
     let red = |canvas: &Canvas| canvas.cells.iter().flatten().filter(|&&c| c == sprites::HAT_RED).count();
-    assert!(dark(&both) >= 6 && red(&both) > 10 && dark(&bare) == 0);
+    assert!(band(&both) >= 6 && red(&both) > 10 && band(&bare) == 0);
     brain.grab();
     assert!(brain.view().headphones, "they stay on in the hand");
     brain.set_music(false);

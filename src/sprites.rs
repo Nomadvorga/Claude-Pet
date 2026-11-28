@@ -32,6 +32,7 @@ pub const BROWN: u8 = 11;
 pub const DARK: u8 = 12;
 pub const VIOLET: u8 = 13;
 pub const TAN: u8 = 14;
+pub const INDIGO: u8 = 15;
 
 const fn colour(letter: u8) -> u8 {
     match letter {
@@ -49,6 +50,7 @@ const fn colour(letter: u8) -> u8 {
         b'D' => DARK,
         b'V' => VIOLET,
         b'E' => TAN,
+        b'I' => INDIGO,
         _ => 0,
     }
 }
@@ -70,6 +72,7 @@ pub fn rgba(index: u8) -> [u8; 4] {
         DARK => [0x4A, 0x4A, 0x55],
         VIOLET => [0xB4, 0x8C, 0xFF],
         TAN => [0xE8, 0xB8, 0x78],
+        INDIGO => [0x3F, 0x6F, 0xF0],
         _ => [0x1F, 0x1A, 0x17],
     };
     [r, g, b, 0xFF]
@@ -694,6 +697,26 @@ fn stamp<const W: usize, const H: usize>(
 /// room for the hat above it.
 const TALL: usize = HEIGHT + HAT_ROWS + 1;
 
+/// Headphones on a head whose top row is `head` and whose sides are the
+/// columns `left` and `right`: a band arching over the head, and over each
+/// side a rounded cup, its shell outside the head and its cushion on it.
+fn wear_headphones(tall: &mut [[u8; WIDTH]; TALL], head: usize, left: usize, right: usize) {
+    for cell in &mut tall[head - 2][left + 2..=right - 2] {
+        *cell = INDIGO;
+    }
+    for col in [left, left + 1, right - 1, right] {
+        tall[head - 1][col] = INDIGO;
+    }
+    for (row, cells) in tall[head..head + 4].iter_mut().enumerate() {
+        cells[left] = BLUE;
+        cells[right] = BLUE;
+        if row == 1 || row == 2 {
+            cells[left - 1] = INDIGO;
+            cells[right + 1] = INDIGO;
+        }
+    }
+}
+
 /// Draw a view into a canvas (clearing it first).
 pub fn compose(view: &View, canvas: &mut Canvas) {
     canvas.cells = [[0; CANVAS_W]; CANVAS_H];
@@ -710,13 +733,8 @@ pub fn compose(view: &View, canvas: &mut Canvas) {
     let mut first = base;
     if view.headphones {
         let (left, right) = body_sides(view.pose);
-        for cell in &mut tall[base + head - 1][left..=right] {
-            *cell = DARK;
-        }
-        for row in &mut tall[base + head..base + head + 3] {
-            row[left] = DARK;
-            row[right] = DARK;
-        }
+        wear_headphones(&mut tall, base + head, left, right);
+        first = first.min(base + head - 2);
     }
     if view.hat {
         first = base + head - HAT_ROWS;
@@ -947,7 +965,7 @@ pub fn compose_prop(prop: &Prop, canvas: &mut PropCanvas) {
 
 #[cfg(test)]
 pub(crate) fn letter(index: u8) -> char {
-    b".OKBPYGRHWNTDVE"[index as usize] as char
+    b".OKBPYGRHWNTDVEI"[index as usize] as char
 }
 
 /// A canvas as text, to look at while working on the drawings.
@@ -1045,9 +1063,24 @@ mod tests {
     #[test]
     fn headphones_show_with_and_without_the_hat() {
         let plain = view_text(&View { headphones: true, ..View::default() });
-        assert!(count(&plain, 'D') >= 12);
+        // The band (8 across the top, 2 at each end) and two cup shells of 2.
+        assert_eq!(count(&plain, 'I'), 16);
+        assert_eq!(count(&plain, 'B'), 8);
+        let band = plain.lines().position(|row| row.contains("IIIIIIII")).unwrap();
+        let body = plain.lines().position(|row| row.contains('O')).unwrap();
+        assert_eq!(body, band + 2);
+
+        // Under the hat only the ends of the band show; the cups stay whole.
         let both = view_text(&View { headphones: true, hat: true, ..View::default() });
-        assert!(count(&both, 'D') >= 6 && both.contains('H'));
+        assert_eq!(count(&both, 'B'), 8);
+        assert!(count(&both, 'I') >= 4 && both.contains('H'));
+
+        for pose in Pose::ALL {
+            for (flip, tilt) in [(false, 0), (true, 0), (false, 1), (false, -1)] {
+                let view = View { pose, flip, tilt, headphones: true, ..View::default() };
+                assert!(count(&view_text(&view), 'B') >= 6, "{pose:?} {flip} {tilt}");
+            }
+        }
     }
 
     #[test]
