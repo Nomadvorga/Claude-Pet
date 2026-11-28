@@ -1,7 +1,7 @@
 //! Noticing the world: the user and the mouse, the clock, the machine, and
 //! the pet's own mood.
 
-use super::acts::{Act, HIGH_MOOD};
+use super::acts::{Act, Cmd, HIGH_MOOD};
 use super::{Air, Brain, Gait, Goal, State, GRAVITY};
 use crate::sprites::Bubble;
 use std::f32::consts::PI;
@@ -242,7 +242,7 @@ impl Brain {
                 let (low, high) = self.lane();
                 let room = if away > 0 { high - self.x } else { self.x - low };
                 if room > 2.0 * self.width && self.rng.chance(0.4) {
-                    self.perform(super::acts::Cmd::Walk(Gait::Run));
+                    self.perform(Cmd::Walk(Gait::Run));
                     self.facing = away;
                     self.state_left = self.rng.range(0.7, 1.1);
                 } else {

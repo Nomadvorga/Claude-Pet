@@ -139,7 +139,7 @@ impl Act {
         }
     }
 
-    /// Done clinging to a side of the screen.
+    /// Done while clinging to a side of the screen.
     pub(super) fn on_wall(self) -> bool {
         matches!(self, Act::Climb | Act::Hang | Act::Slide)
     }

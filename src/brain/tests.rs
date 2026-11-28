@@ -2134,13 +2134,36 @@ fn tally() {
     use std::collections::BTreeMap;
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     let mut time: BTreeMap<String, f32> = BTreeMap::new();
+    let mode = std::env::var("MODE").unwrap_or_default();
     let seeds = 10;
     for seed in 0..seeds {
         let mut brain = make_brain(seed);
         brain.set_ledges(&[SHELF]);
+        brain.set_hat(mode == "hat");
         let mut before = doing(&brain);
+        let mut senses = day();
+        senses.typing = mode == "typing";
+        if mode == "night" {
+            senses.hour = 1;
+        }
+        let mut rng = Rng::new(seed);
+        let (mut mouse, mut to, mut speed) = ((400.0f32, 300.0f32), (400.0f32, 300.0f32), 0.0f32);
         for _ in 0..ticks(3600.0, FRAME) {
-            brain.tick(FRAME, &day());
+            if mode == "mouse" {
+                // A mouse at work: mostly still, with moves at every pace.
+                if rng.chance(FRAME * 0.5) {
+                    to = (rng.range(0.0, 800.0), rng.range(0.0, 600.0));
+                    speed = rng.pick(&[0.0, 0.0, 200.0, 600.0, 1500.0, 3000.0]);
+                }
+                let (dx, dy) = (to.0 - mouse.0, to.1 - mouse.1);
+                let far = dx.hypot(dy);
+                if far > 1.0 {
+                    let step = (speed * FRAME).min(far);
+                    mouse = (mouse.0 + dx / far * step, mouse.1 + dy / far * step);
+                }
+                senses.cursor = Some(mouse);
+            }
+            brain.tick(FRAME, &senses);
             let now = doing(&brain);
             let name = format!("{:?}", now.1.map_or(format!("{:?}", now.0), |act| format!("{act:?}")));
             *time.entry(name.clone()).or_default() += FRAME;
