@@ -37,6 +37,8 @@ class FakeWatcher:
     def __init__(self):
         self.playing = False
         self.beats = []
+        self.always = set()
+        self.app = ""
 
     def poll(self):
         beats, self.beats = self.beats, []
@@ -168,6 +170,24 @@ def test_music_from_the_watcher_makes_the_pet_dance_on_its_beats(app, tmp_path):
     labels = [action.text() for action in window.menu.actions()]
     assert labels[0] == "Music: Band - Song"
     assert {"New Year hat", "Dance to", "Party mode", "Do", "Quit"} <= set(labels)
+    assert not window.always_action.isVisible() or not watcher.app
+    watcher.app = "SomePlayer.exe"
+    window.refresh_menu()
+    assert window.always_action.text() == "Always dance to SomePlayer.exe"
+    assert not window.always_action.isChecked()
+    window.always_action.trigger()
+    assert watcher.always == {"someplayer.exe"}
+    settings.sync()
+    again = FakeWatcher()
+    other = PetWindow(scale=6, settings=QSettings(str(tmp_path / "pet.ini"), QSettings.Format.IniFormat), watcher=again)
+    other.timer.stop()
+    assert again.always == {"someplayer.exe"}
+    other.close()
+    window.refresh_menu()
+    assert window.always_action.isChecked()
+    window.always_action.trigger()
+    assert watcher.always == set()
+
     window.set_dance_to("any")
     assert watcher.mode == "any" and settings.value("dance_to") == "any"
     window.close()

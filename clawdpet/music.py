@@ -41,10 +41,17 @@ BROWSERS = (
     "chrome", "msedge", "edge", "firefox", "308046b0af4a39cb", "opera", "brave",
     "vivaldi", "browser", "chromium", "safari", "arc", "zen", "librewolf",
 )  # fmt: skip
+# Names that music sites put in the title of their tab, and their addresses.
 MUSIC_SITES = (
-    "youtube music", "spotify", "яндекс музыка", "яндекс.музыка", "yandex music",
-    "soundcloud", "deezer", "apple music", "bandcamp", "tidal", "vk музыка", "vk music",
-    "last.fm", "звук",
+    "youtube music", "music.youtube", "spotify", "яндекс музыка", "яндекс.музыка",
+    "yandex music", "music.yandex", "soundcloud", "deezer", "apple music", "music.apple",
+    "bandcamp", "tidal", "vk музыка", "vk music", "music.vk", "last.fm", "zvuk.com",
+)  # fmt: skip
+VIDEO_SITES = (
+    "youtube", "ok.ru", "одноклассники", "vk видео", "vk video", "vkvideo", "rutube",
+    "twitch", "netflix", "кинопоиск", "kinopoisk", "ivi.ru", "okko", "vimeo",
+    "dailymotion", "tiktok", "дзен", "dzen.ru", "bilibili", "prime video", "disney+",
+    "crunchyroll", "rezka", "lordfilm",
 )  # fmt: skip
 
 
@@ -60,32 +67,90 @@ class MediaSession:
     album: str = ""
 
 
-def _is_music(session, window_titles):
+def judge(session, window_titles=(), always=(), memory=None):
+    """Decide if one playing thing is music. Returns (True or False, the reason).
+
+    Only clear signs of music count. A browser calls everything it plays music,
+    so for browsers and unknown apps the page has to show it: a music site's
+    name next to the track in the tab title, or an album, which music sites
+    fill in and video sites don't. Anything unclear is treated as not music.
+    """
     app = session.app.lower()
+    if app in always:
+        return True, "you chose to always dance to this app"
     if session.kind == "video":
-        return False
+        return False, "the app says it is a video"
     if any(name in app for name in MUSIC_APPS) or ("yandex" in app and "music" in app):
-        return True
+        return True, "a music app"
     if any(name in app for name in VIDEO_APPS):
-        return False
-    if any(name in app for name in BROWSERS):
-        # Browsers call everything music, so go by the page: music sites fill in
-        # the album, and their name shows in the tab title. YouTube does neither.
-        titles = " ".join(window_titles).lower()
-        return bool(session.album.strip()) or any(site in titles for site in MUSIC_SITES)
-    return session.kind == "music" or bool(session.album.strip())
+        return False, "a video player"
+
+    title = session.title.strip().lower()
+    key = (app, title)
+    # The window showing this very track or video; what is left of its title
+    # after the track's own name is the site and the browser.
+    tabs = [t.lower() for t in window_titles if len(title) >= 3 and title in t.lower()]
+    around = " ".join(tab.replace(title, " ") for tab in tabs)
+    artist = session.artist.strip().lower()
+    if "." in artist and " " not in artist:
+        around += " " + artist  # a bare address, which browsers show when the page names no artist
+
+    if any(site in around for site in MUSIC_SITES):
+        verdict = True, "a music site"
+    elif any(site in around for site in VIDEO_SITES):
+        verdict = False, "a video site"
+    elif session.album.strip():
+        verdict = True, "it has an album, as music does"
+    elif tabs:
+        verdict = False, "its page is not a music site"
+    elif memory is not None and memory.get(key):
+        return True, "the same track as before"
+    else:
+        return False, "no sign that it is music"
+    if memory is not None:
+        if len(memory) > 50:
+            memory.clear()
+        memory[key] = verdict[0]
+    return verdict
 
 
-def classify(sessions, window_titles=()):
+def classify(sessions, window_titles=(), always=(), memory=None):
     """Return (is music playing, short text saying what is playing)."""
     playing = [s for s in sessions if s.playing]
+    first_reason = ""
     for session in playing:
-        if _is_music(session, window_titles):
+        is_music, reason = judge(session, window_titles, always, memory)
+        if is_music:
             name = " - ".join(part for part in (session.artist, session.title) if part)
             return True, name or session.app
+        first_reason = first_reason or reason
     if playing:
-        return False, "not music: " + (playing[0].title or playing[0].app)
+        return False, f"not music ({first_reason}): {playing[0].title or playing[0].app}"
     return False, "nothing is playing"
+
+
+def visible_window_titles():
+    """Titles of all open windows (Windows only), to find the tab a track plays in."""
+    if sys.platform != "win32":
+        return []
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.windll.user32
+    titles = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def each_window(window, _):
+        if user32.IsWindowVisible(window):
+            length = user32.GetWindowTextLengthW(window)
+            if length:
+                text = ctypes.create_unicode_buffer(length + 1)
+                user32.GetWindowTextW(window, text, length + 1)
+                titles.append(text.value)
+        return True
+
+    user32.EnumWindows(each_window, 0)
+    return titles
 
 
 def parse_report(line):
@@ -191,10 +256,16 @@ class SessionSource:
             return
         for line in self._process.stdout:
             try:
-                self.sessions, self.titles = parse_report(line)
-                self.error = ""
+                sessions, titles = parse_report(line)
             except ValueError as error:
                 self.error = str(error)
+                continue
+            try:
+                titles = titles + visible_window_titles()
+            except Exception:  # the browser titles from the helper still do
+                pass
+            self.sessions, self.titles = sessions, titles
+            self.error = ""
         if not self._stop.is_set():
             self.available = False
             self.error = self.error or "the media helper stopped"
@@ -245,6 +316,11 @@ class BeatTracker:
         self.last_beat = -1.0
         self.typical_rise = 0.0
         self.punches = deque(maxlen=8)
+        # How steady the rhythm of the last seconds is: near 0 for speech and
+        # noise, clearly higher for music with a beat.
+        self.rhythm = 0.0
+        self.rises = deque(maxlen=int(6.0 * rate / self.HOP))
+        self._frames = 0
         self.level = 0.0
 
     def feed(self, samples):
@@ -286,9 +362,31 @@ class BeatTracker:
                     self.punches.append(punch)
                     beats.append(min(3.0, punch / max(float(np.median(self.punches)), 1e-6)))
             self.history.append(peak)
+            self.rises.append(rise)
+            self._frames += 1
+            if self._frames % 32 == 0:
+                self.rhythm = self._steadiness()
             # Let the bar drop back after a loud passage, so quiet parts still count.
             self.typical_rise *= 0.9995
         return beats
+
+
+    def _steadiness(self):
+        """How strongly the loudness pattern repeats at some beat between 60 and 200 a minute."""
+        count = len(self.rises)
+        per_second = self.rate / self.HOP
+        if count < 3 * per_second:
+            return 0.0
+        rises = np.asarray(self.rises)
+        rises = rises - rises.mean()
+        power = float(np.dot(rises, rises))
+        if power <= 1e-9:
+            return 0.0
+        best = 0.0
+        for lag in range(int(0.3 * per_second), int(1.0 * per_second) + 1):
+            match = float(np.dot(rises[lag:], rises[:-lag])) / power * count / (count - lag)
+            best = max(best, match)
+        return best
 
 
 class LoopbackAudio:
@@ -300,6 +398,7 @@ class LoopbackAudio:
         self.last_sound = -1e9
         self.last_data = -1e9
         self.level = 0.0
+        self.rhythm = 0.0
         self._beats = deque(maxlen=64)
         self._audio = None
         self._stream = None
@@ -360,6 +459,7 @@ class LoopbackAudio:
         self.last_data = now
         self._beats.extend(self._tracker.feed(samples))
         self.level = self._tracker.level
+        self.rhythm = self._tracker.rhythm
         if self.level > 0.004:
             self.last_sound = now
         return None, 0  # 0 is paContinue
@@ -392,7 +492,8 @@ class LoopbackAudio:
 class MusicWatcher:
     """Answers two questions for the pet: is music playing, and did a beat just land.
 
-    `mode` is "music" (music apps only), "any" (any sound, films too) or "off".
+    `mode` is "music" (music apps and sites only), "any" (any sound with a
+    steady beat, whatever plays it) or "off".
     """
 
     def __init__(self, sessions=None, audio=None, mode="music", clock=time.monotonic):
@@ -404,6 +505,13 @@ class MusicWatcher:
         self.what = "nothing is playing"
         # Loudness next to the usual loudness of this music: 0 quiet, 0.5 usual, 1 loud.
         self.energy = 0.5
+        # True while the sound has a steady beat, as music does and speech doesn't.
+        self.steady = False
+        # Apps the user chose to always dance to, by their lower-case name.
+        self.always = set()
+        # The app whose sound decided the last answer, to offer that choice for.
+        self.app = ""
+        self._memory = {}
         self._usual_level = 0.0
         self._polled = None
         self._reopened = -1e9
@@ -420,12 +528,16 @@ class MusicWatcher:
     def poll(self):
         """Return (is music playing, strengths of the beats since the last call)."""
         now = self.clock()
-        is_music, self.what = classify(self.sessions.sessions, self.sessions.titles)
+        sessions = self.sessions.sessions
+        is_music, self.what = classify(sessions, self.sessions.titles, self.always, self._memory)
+        self.app = next((s.app for s in sessions if s.playing), "")
         heard = self.audio.available and now - self.audio.last_sound < QUIET_AFTER
+        rhythm = getattr(self.audio, "rhythm", 0.0)
+        self.steady = heard and rhythm >= (0.22 if self.steady else 0.3)
         if self.mode == "off":
             self.playing = False
         elif self.mode == "any" and self.audio.available:
-            self.playing = heard
+            self.playing = self.steady
         else:
             self.playing = is_music and (heard or not self.audio.available)
 
@@ -441,6 +553,8 @@ class MusicWatcher:
             step = min(1.0, (now - self._polled) / 10.0) if self._polled is not None else 1.0
             self._usual_level += (level - self._usual_level) * (step if self._usual_level else 1.0)
             self.energy = min(1.0, max(0.0, level / self._usual_level - 0.5))
+            if not self.steady:
+                self.energy = min(self.energy, 0.2)  # no clear beat: dance gently
         else:
             self.energy = 0.5
         self._polled = now
@@ -455,7 +569,7 @@ class MusicWatcher:
         if self.mode == "music" and not self.sessions.available:
             return f"Music: can't tell what is playing ({self.sessions.error})"
         if self.mode == "any" and self.audio.available:
-            return "Sound: playing" if self.playing else "Sound: quiet"
+            return "Sound: has a beat" if self.playing else "Sound: no steady beat"
         beat = "following the beat" if self.audio.available else "own tempo"
         return f"Music: {self.what}" + (f" ({beat})" if self.playing else "")
 
@@ -472,9 +586,12 @@ def main():
         for _ in range(20):
             beats += len(watcher.poll()[1])
             time.sleep(0.05)
-        print(f"{watcher.status} | beats this second: {beats}", flush=True)
+        rhythm = getattr(watcher.audio, "rhythm", 0.0)
+        print(f"{watcher.status} | beats this second: {beats} | steady beat: {rhythm:.2f}", flush=True)
         for session in watcher.sessions.sessions:
-            print("   ", session)
+            print("   ", session, "->", judge(session, watcher.sessions.titles))
+        for title in watcher.sessions.titles:
+            print("    window:", title)
     watcher.stop()
 
 

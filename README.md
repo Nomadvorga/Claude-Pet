@@ -17,14 +17,22 @@ A small pixel pet that lives along the bottom of the screen.
 
 ## Music
 
-"Dance to" in the menu has three choices: music only (the default), any sound,
-or never. The first line of the menu says what the pet thinks is playing.
+"Dance to" in the menu has three choices:
 
-- Windows: the pet asks the system which app is playing. Music players count;
-  video players and browser tabs that are not a music site don't. The beat
-  comes from the sound output, which needs the `PyAudioWPatch` package from
-  `requirements.txt`; without it the pet dances at its own tempo.
-- macOS: it notices the Music and Spotify apps and dances at its own tempo.
+- **Music only** (the default). Only clear signs of music count: a music
+  player, or a browser tab that shows it is a music site (its name beside the
+  track in the tab title, or an album). Films, video players, YouTube, ok.ru
+  and anything unclear are left alone. The first line of the menu says what
+  the pet thinks is playing and why. For a player it doesn't know, tick
+  "Always dance to ..." in the menu while it plays.
+- **Anything with a steady beat.** Goes by the sound alone, whatever plays it:
+  talking doesn't count, a song inside a video does.
+- **Never.**
+
+On Windows the beat comes from the sound output, which needs the
+`PyAudioWPatch` package from `requirements.txt`; without it the pet dances at
+its own tempo. Music without a clear beat gets gentle moves. On macOS the pet
+notices the Music and Spotify apps and dances at its own tempo.
 
 If it doesn't react, run `python -m clawdpet.music` while music plays: it
 prints what it sees for 20 seconds.

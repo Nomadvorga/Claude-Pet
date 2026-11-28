@@ -34,7 +34,7 @@ MENU_ACTIONS = (
 )
 DANCE_TO = (
     ("Music only (not films or YouTube)", "music"),
-    ("Any sound", "any"),
+    ("Anything with a steady beat", "any"),
     ("Never", "off"),
 )
 CLICK_SLOP = 4
@@ -113,6 +113,8 @@ class PetWindow(QWidget):
         self.watcher = watcher
         if watcher is not None:
             watcher.mode = self.settings.value("dance_to", watcher.mode, type=str)
+            saved = self.settings.value("always_dance_to") or []
+            watcher.always.update([saved] if isinstance(saved, str) else saved)
         self.menu = self.build_menu()
         self.tray = None
         if QSystemTrayIcon.isSystemTrayAvailable():
@@ -203,6 +205,12 @@ class PetWindow(QWidget):
         self.status_line.setEnabled(False)
         self.status_line.setVisible(self.watcher is not None)
 
+        # For a player the pet doesn't know: the user can say it plays music.
+        self.always_action = menu.addAction("")
+        self.always_action.setCheckable(True)
+        self.always_action.setVisible(False)
+        self.always_action.triggered.connect(self.set_always)
+
         self.hat_action = menu.addAction("New Year hat")
         self.hat_action.setCheckable(True)
         self.hat_action.setChecked(self.brain.hat)
@@ -231,8 +239,21 @@ class PetWindow(QWidget):
         return menu
 
     def refresh_menu(self):
-        if self.watcher is not None:
-            self.status_line.setText(self.watcher.status)
+        if self.watcher is None:
+            return
+        self.status_line.setText(self.watcher.status)
+        app = self.watcher.app
+        self.always_app = app.lower()
+        self.always_action.setVisible(bool(app) and self.watcher.mode == "music")
+        self.always_action.setText(f"Always dance to {app[:40]}")
+        self.always_action.setChecked(self.always_app in self.watcher.always)
+
+    def set_always(self, on):
+        if on:
+            self.watcher.always.add(self.always_app)
+        else:
+            self.watcher.always.discard(self.always_app)
+        self.settings.setValue("always_dance_to", sorted(self.watcher.always))
 
     def set_hat(self, on):
         self.brain.hat = bool(on)
