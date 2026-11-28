@@ -191,3 +191,29 @@ def test_watcher_reopens_the_sound_output_when_music_plays_but_nothing_is_heard(
     watcher.poll()
     watcher.poll()
     assert watcher.audio.restarts == 1
+
+
+def test_watcher_reports_how_loud_the_music_is_next_to_its_usual_level():
+    watcher, now = make_watcher()
+    watcher.sessions.sessions = [MediaSession("Spotify.exe")]
+    watcher.audio.level = 0.1
+    for _ in range(100):
+        now[0] += 0.1
+        watcher.audio.last_sound = now[0]
+        watcher.poll()
+    assert watcher.energy == pytest.approx(0.5, abs=0.02)
+
+    watcher.audio.level = 0.2
+    now[0] += 0.1
+    watcher.audio.last_sound = now[0]
+    watcher.poll()
+    assert watcher.energy > 0.9
+
+    watcher.audio.level = 0.03
+    now[0] += 0.1
+    watcher.poll()
+    assert watcher.energy < 0.1
+
+    watcher.sessions.sessions = []
+    watcher.poll()
+    assert watcher.energy == 0.5

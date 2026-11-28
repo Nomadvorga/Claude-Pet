@@ -299,6 +299,7 @@ class LoopbackAudio:
         self.error = "not started"
         self.last_sound = -1e9
         self.last_data = -1e9
+        self.level = 0.0
         self._beats = deque(maxlen=64)
         self._audio = None
         self._stream = None
@@ -358,7 +359,8 @@ class LoopbackAudio:
         now = time.monotonic()
         self.last_data = now
         self._beats.extend(self._tracker.feed(samples))
-        if self._tracker.level > 0.004:
+        self.level = self._tracker.level
+        if self.level > 0.004:
             self.last_sound = now
         return None, 0  # 0 is paContinue
 
@@ -400,6 +402,10 @@ class MusicWatcher:
         self.clock = clock
         self.playing = False
         self.what = "nothing is playing"
+        # Loudness next to the usual loudness of this music: 0 quiet, 0.5 usual, 1 loud.
+        self.energy = 0.5
+        self._usual_level = 0.0
+        self._polled = None
         self._reopened = -1e9
 
     def start(self):
@@ -428,6 +434,16 @@ class MusicWatcher:
         if is_music and self.audio.available and silent_for > 6.0:
             self._reopened = now
             self.audio.restart()
+
+        level = getattr(self.audio, "level", 0.0)
+        if self.playing and level > 0:
+            # The usual level follows the music slowly, over about ten seconds.
+            step = min(1.0, (now - self._polled) / 10.0) if self._polled is not None else 1.0
+            self._usual_level += (level - self._usual_level) * (step if self._usual_level else 1.0)
+            self.energy = min(1.0, max(0.0, level / self._usual_level - 0.5))
+        else:
+            self.energy = 0.5
+        self._polled = now
 
         beats = self.audio.take_beats()
         return self.playing, beats if self.playing else []

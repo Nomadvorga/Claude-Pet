@@ -9,9 +9,11 @@ A small pixel pet that lives along the bottom of the screen.
 - Click it to pet or startle it, rub the mouse over it for hearts, drag it
   around, throw it (it bounces) or shake it until it gets dizzy.
 - When music plays it dances, and on Windows its moves land on the beat of
-  what you hear. Films and YouTube videos don't set it off.
+  what you hear. Films and YouTube videos don't set it off. Slow or quiet
+  music gets gentle moves, fast or loud music wild ones; a new song starts
+  with a burst of notes, and a hard hit after a break makes it flip.
 - The tray icon (and a right-click on the pet) has the menu: New Year hat,
-  what to dance to, "Party mode" (dance right now), a list of actions and Quit.
+  (with a little snow), what to dance to, "Party mode" (dance right now), a list of actions and Quit.
 
 ## Music
 
@@ -29,7 +31,8 @@ prints what it sees for 20 seconds.
 
 ## Run
 
-Windows (PowerShell), in this folder:
+Windows: double-click `run.bat`. The first run sets everything up. Or by hand
+(PowerShell), in this folder:
 
 ```
 py -m venv .venv

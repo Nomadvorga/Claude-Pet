@@ -31,6 +31,8 @@ def app(tmp_path_factory):
 class FakeWatcher:
     mode = "music"
     status = "Music: Band - Song"
+    what = "Band - Song"
+    energy = 0.5
 
     def __init__(self):
         self.playing = False
@@ -146,6 +148,13 @@ def test_music_from_the_watcher_makes_the_pet_dance_on_its_beats(app, tmp_path):
     watcher.beats = [1.0, 1.0]
     window.step()
     assert window.brain.act == "dance" and window.brain.beat_i == 2
+
+    window.brain.particles.clear()
+    watcher.what = "Band - Next Song"
+    watcher.energy = 0.9
+    window.step()
+    assert window.brain.energy == 0.9
+    assert sum(p.glyph.startswith("note") for p in window.brain.particles) == 3
 
     watcher.playing = False
     window.step()

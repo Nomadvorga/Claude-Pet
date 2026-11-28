@@ -3,7 +3,7 @@ import random
 import pytest
 
 from clawdpet import sprites
-from clawdpet.brain import ACT_TIMES, CHOICES, DANCE_MOVES, Bounds, Brain
+from clawdpet.brain import ACT_TIMES, CALM_MOVES, CHOICES, DANCE_MOVES, WILD_MOVES, Bounds, Brain
 from clawdpet.sprites import View
 
 BOUNDS = Bounds(left=0, right=800, top=0, floor=600)
@@ -255,3 +255,78 @@ def test_dance_keeps_its_own_time_when_no_beats_are_reported():
     run(brain, 10)
     assert 17 <= brain.beat_i <= 21
     assert any(p.glyph.startswith("note") for p in brain.particles)
+
+
+def dance_moves_at(period, energy=0.5, beats=80):
+    brain = make_brain()
+    brain.set_music(True)
+    brain.energy = energy
+    moves = set()
+    for _ in range(beats):
+        brain.beat(1.0)
+        run(brain, period)
+        if brain.beat_i > 12:
+            moves.add(brain.dance_move)
+    return moves
+
+
+def test_dance_style_follows_the_tempo_and_loudness_of_the_music():
+    assert dance_moves_at(0.75) <= set(CALM_MOVES)
+    assert dance_moves_at(0.35) <= set(WILD_MOVES)
+    assert dance_moves_at(0.5, energy=0.1) <= set(CALM_MOVES)
+    assert dance_moves_at(0.5, energy=0.9) <= set(WILD_MOVES)
+    usual = dance_moves_at(0.5, beats=200)
+    assert usual - set(CALM_MOVES) and usual - set(WILD_MOVES)
+
+
+def test_a_hard_beat_after_a_break_makes_the_pet_jump():
+    brain = make_brain()
+    brain.set_music(True)
+    for _ in range(12):
+        brain.beat(1.0)
+        run(brain, 0.5)
+    brain.beat(2.5)
+    assert brain.act == "dance"  # no break before it, so just an accent
+
+    run(brain, 2.0)
+    brain.beat(2.5)
+    assert brain.act == "crouch"
+    run(brain, 0.3)
+    assert brain.state == "fall" and brain.air == "flip"
+    run(brain, 2.0)
+    assert brain.act == "dance" and brain.y == brain.ground_y
+
+
+def test_a_new_song_gets_a_fresh_move_and_a_burst_of_notes():
+    brain = make_brain()
+    brain.new_song()
+    assert not brain.particles
+    brain.set_music(True)
+    run(brain, 0.1)
+    before = brain.dance_move
+    brain.new_song()
+    assert brain.dance_move != before
+    assert sum(p.glyph.startswith("note") for p in brain.particles) == 3
+
+
+def test_held_pet_kicks_on_the_beat():
+    brain = make_brain()
+    brain.set_music(True)
+    brain.grab()
+    run(brain, 1.0)
+    assert brain.pose() == "held"
+    brain.beat(1.0)
+    assert brain.pose() in ("held_a", "held_b")
+
+
+def test_snow_falls_only_with_the_hat_on():
+    brain = make_brain()
+    run(brain, 5)
+    assert not any(p.glyph == "snow" for p in brain.particles)
+    brain.hat = True
+    most = 0
+    for _ in range(600):
+        brain.tick(FRAME)
+        most = max(most, sum(p.glyph == "snow" for p in brain.particles))
+        sprites.compose(brain.view())
+    assert 2 <= most <= 5

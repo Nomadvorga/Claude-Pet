@@ -109,6 +109,7 @@ class PetWindow(QWidget):
         self.settings = settings if settings is not None else QSettings("clawdpet", "clawdpet")
         self.brain.hat = self.settings.value("hat", False, type=bool)
         self.party = False
+        self.song = None
         self.watcher = watcher
         if watcher is not None:
             watcher.mode = self.settings.value("dance_to", watcher.mode, type=str)
@@ -135,6 +136,11 @@ class PetWindow(QWidget):
         self.brain.night = hour >= 23 or hour < 7
         playing, beats = self.watcher.poll() if self.watcher is not None else (False, ())
         self.brain.set_music(self.party or playing)
+        if playing:
+            self.brain.energy = self.watcher.energy
+            if self.song not in (None, self.watcher.what):
+                self.brain.new_song()
+            self.song = self.watcher.what
         for strength in beats:
             self.brain.beat(strength)
         self.brain.tick(dt)

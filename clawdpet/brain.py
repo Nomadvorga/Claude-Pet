@@ -22,6 +22,9 @@ PEEK_TIME = 3.2
 PEEK_DEPTH = 5
 
 DANCE_MOVES = ("bounce", "sway", "hands", "hop", "step", "spin", "wave", "bang")
+CALM_MOVES = ("sway", "wave", "bounce", "step")
+WILD_MOVES = ("hop", "spin", "bang", "hands", "bounce")
+SNOW_EVERY = 0.9
 
 # How long each action lasts, in seconds (shortest, longest).
 ACT_TIMES = {
@@ -107,6 +110,8 @@ class Brain:
         self.cursor = None
         self.night = False
         self.hat = False
+        # How loud the music is next to its usual level: 0 quiet, 0.5 usual, 1 loud.
+        self.energy = 0.5
 
         self.running = False
         self.moon = False
@@ -153,6 +158,8 @@ class Brain:
         self.land_left = max(0.0, self.land_left - dt)
         self.stroked = max(0.0, self.stroked - dt * self.width)
         self._tick_beat(dt)
+        if self.hat and int(self.clock / SNOW_EVERY) != int((self.clock - dt) / SNOW_EVERY):
+            self._snow()
 
         if self.state == "held":
             self._held(dt)
@@ -248,6 +255,23 @@ class Brain:
         if 0.24 <= interval <= 1.5:
             self.beat_period += (interval - self.beat_period) * 0.3
         self._on_beat(strength)
+        # A hard hit after a break in the music is a drop: jump for it.
+        settled = self.dancing and self.beat_i > 8
+        if settled and strength >= 2.0 and 2.5 * self.beat_period < interval < 12.0:
+            self._spawn("star", PAD_X + 2, PAD_TOP - 3, vx=-6, life=0.5)
+            self._spawn("star", PAD_X + 11, PAD_TOP - 3, vx=6, life=0.5)
+            self.pending = "flip"
+            self._begin("crouch")
+
+    def new_song(self):
+        """The music changed to another song: start it with a fresh move and a burst of notes."""
+        if not self.dancing:
+            return
+        self._pick_move()
+        self.accent = True
+        self.beat_age = 0.0
+        for glyph, x in (("note_b", -2), ("note_p", 5), ("note_y", 12)):
+            self._spawn(glyph, PAD_X + x, PAD_TOP - 5, vx=(x - 5) * 0.6, vy=-8, life=1.2)
 
     def do(self, name):
         """Start an action by name. Returns False if the pet can't right now."""
@@ -301,6 +325,8 @@ class Brain:
     def _look(self):
         """Pose, shift in sprite pixels (dx, dy) and eye direction (None: decide from the mouse)."""
         if self.state == "held":
+            if self.music and self.beat_age < 0.18:
+                return ("held_b" if self.beat_i % 2 else "held_a"), 0, 0, 0
             if self.shakes >= 5:
                 return self._flick(0.12, "dizzy_a", "dizzy_b"), 0, 0, 0
             if abs(self.hold_vx) + abs(self.hold_vy) > 150:
@@ -521,7 +547,7 @@ class Brain:
         elif act == "wake":
             self._spawn("bang", PAD_X + 7, PAD_TOP - 6, life=0.5)
         elif act in ("dance", "hum"):
-            self.dance_move = self.rng.choice(DANCE_MOVES)
+            self._pick_move()
             self.beat_i = 0
             self.beat_age = 0.0
             self.accent = False
@@ -594,8 +620,7 @@ class Brain:
         if not self.dancing:
             return
         if self.beat_i % 4 == 0:
-            self.dance_move = self.rng.choice([m for m in DANCE_MOVES if m != self.dance_move])
-            self.dance_dir = self.rng.choice((-1, 1))
+            self._pick_move()
         if self.beat_i % 2 == 0:
             glyph = self.rng.choice(("note_b", "note_p", "note_y"))
             x = PAD_X + self.rng.uniform(-3, 14)
@@ -609,7 +634,24 @@ class Brain:
                 self.dance_dir = -self.dance_dir
             self.x = min(max(x, self.bounds.left), right_edge)
 
+    def _pick_move(self):
+        """Choose the next dance move to suit the music: gentle when slow or quiet, wild when fast or loud."""
+        moves = DANCE_MOVES
+        if self.act == "dance":
+            if self.beat_period > 0.63 or self.energy < 0.3:
+                moves = CALM_MOVES
+            elif self.beat_period < 0.43 or self.energy > 0.75:
+                moves = WILD_MOVES
+        self.dance_move = self.rng.choice([m for m in moves if m != self.dance_move])
+        self.dance_dir = self.rng.choice((-1, 1))
+
     # ---- particles ----
+
+    def _snow(self):
+        if sum(p.glyph == "snow" for p in self.particles) < 5:
+            x = self.rng.uniform(0, sprites.CANVAS_W - 1)
+            drift = self.rng.uniform(-1.5, 1.5)
+            self.particles.append(Particle("snow", x, 0, drift, self.rng.uniform(6, 9), 3.6))
 
     def _spawn(self, glyph, x, y, vx=0.0, vy=0.0, life=1.0):
         if self.hat and glyph != "dust":

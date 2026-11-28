@@ -146,6 +146,7 @@ GLYPHS = {
     "heart": (".P.P.", "PPPPP", "PPPPP", ".PPP.", "..P.."),
     "star": (".Y.", "YYY", ".Y."),
     "dust": ("GG",),
+    "snow": ("W",),
     "bang": ("RR", "RR", "RR", "..", "RR"),
     "ask": ("BBB", "..B", ".B.", "...", ".B."),
 }
